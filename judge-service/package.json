@@ -1,0 +1,10 @@
+{
+  "name": "jiangpin-judge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Jiangpin练习站 独立判题服务（C++17）",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
