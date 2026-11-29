@@ -3,7 +3,7 @@ import {
   esc, num, toast, isAdmin, roleOf, levelOf, diffHtml, DIFFICULTIES, TAGS,
   fmtDate, timeAgo, avatarHtml, state, localMode, go, isLoggedIn,
 } from '../core.js';
-import { openModal, confirmDialog } from '../layout.js';
+import { openModal, confirmDialog, applySiteName } from '../layout.js';
 import {
   adminListProblems, adminListContests, adminListSubmissions, adminListSolutions,
   adminListProfiles, updateRow, deleteRow, getSettings, saveSettings, getAdminOverview,
@@ -658,6 +658,13 @@ async function renderUsers(box) {
         try {
           if (btn.dataset.act === 'role') {
             const next = row.role === 'admin' ? 'user' : 'admin';
+            if (next === 'user') {
+              const adminCount = rows.filter((r) => r.role === 'admin').length;
+              if (adminCount <= 1) {
+                toast('这是最后一位管理员，取消后将没人能管理站点', 'err');
+                return;
+              }
+            }
             if (row.owner_id === meId && next === 'user') {
               const ok = await confirmDialog('取消自己的管理员权限', '取消后你将无法再进入管理后台，需要其他管理员重新授予。确定继续吗？', '确定取消');
               if (!ok) return;
@@ -923,11 +930,14 @@ async function renderSettings(box) {
     btn.disabled = true;
     btn.textContent = '保存中…';
     try {
+      const name = box.querySelector('#s-name').value.trim() || 'Jiangpin练习站';
       await saveSettings({
-        site_name: box.querySelector('#s-name').value.trim() || 'Jiangpin练习站',
+        site_name: name,
         announcement: box.querySelector('#s-ann').value,
         allow_register: box.querySelector('#s-reg').checked,
       });
+      applySiteName(name);
+      document.title = `${document.title.split(' · ')[0]} · ${name}`;
       toast('站点设置已保存', 'ok');
     } catch (e) {
       toast(e.message || '保存失败', 'err');

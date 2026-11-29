@@ -1,4 +1,5 @@
 import { cloud, state, esc, toast, avatarHtml, levelOf, go, isLoggedIn, displayName, isAdmin, localMode } from './core.js';
+import { getSettings } from './data.js';
 
 /* ==================== 弹窗 ==================== */
 export function openModal({ title, subtitle = '', body, wide = false, onMount }) {
@@ -152,6 +153,15 @@ export function openLogin() {
           setMsg(error.message || '验证码发送失败，请稍后重试');
           return;
         }
+        /* 站点关闭注册后，不允许新账号走完登录流程（老用户仍可正常登录） */
+        if (data.isExistingUser === false) {
+          const s = await getSettings().catch(() => null);
+          if (s && s.allow_register === false) {
+            sendBtn.disabled = false;
+            setMsg('本站暂未开放注册，请联系管理员开通账号');
+            return;
+          }
+        }
         pendingOtp = {
           value: account,
           verificationId: data.verificationId,
@@ -209,6 +219,20 @@ export function openLogin() {
     },
   });
   return { el: mask, close };
+}
+
+/* ==================== 站点名称 ==================== */
+/* 后台「站点设置」里的名称要真正生效：顶栏、页脚、浏览器标题都同步 */
+export function applySiteName(name) {
+  const n = String(name || '').trim() || 'Jiangpin练习站';
+  state.siteName = n;
+  const brand = document.querySelector('.brand__text');
+  if (brand) brand.textContent = n;
+  const footName = document.querySelector('.footer strong');
+  if (footName) footName.textContent = n;
+  const copy = document.querySelector('.footer__copy');
+  if (copy) copy.textContent = `© 2026 ${n} · 在线评测为 C++17 真实编译运行（g++）`;
+  return n;
 }
 
 /* ==================== 顶栏 ==================== */

@@ -4,14 +4,16 @@ import { seedData } from './seed.js';
 
 const STORE_KEY = 'codevalley.localdb.v2';
 const SESSION_KEY = 'codevalley.session.v2';
+/* 用户主动退出登录的标记：有它就不再自动恢复「本地体验」账号 */
+const GUEST_KEY = 'codevalley.session.guest';
 
 /* 本地模式判定：本地地址、显式 ?local=1、或纯静态托管（无云端接口） */
 export function isLocalMode() {
   const { protocol, hostname } = location;
   if (protocol === 'file:') return true;
   if (new URLSearchParams(location.search).get('local') === '1') return true;
-  /* GitHub Pages 这类纯静态托管没有云端接口（跨域会被拦），直接走本地演示数据 */
   if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0' || hostname === '[::1]') return true;
+  /* GitHub Pages 这类纯静态托管没有云端接口（跨域会被拦），直接走本地演示数据 */
   return /\.github\.io$/i.test(hostname);
 }
 
@@ -83,14 +85,20 @@ export function resetLocalData() {
   store = emptyStore();
   saveStore();
   localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(GUEST_KEY);
 }
 
 /* ---------------- 会话 ---------------- */
+/**
+ * 本地模式默认以「本地体验」账号自动登录，方便直接体验打卡/提交/后台。
+ * 但用户主动退出登录后必须真的退出：记一个 GUEST_KEY 标记，
+ * 否则 currentSession() 读到空会话又会自动建一个，表现为「退出登录没反应」。
+ */
 function currentSession() {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (raw === null) {
-      // 首次进入本地预览：默认以「本地体验」账号登录，直接可以体验打卡/提交/后台
+      if (localStorage.getItem(GUEST_KEY) === '1') return null;
       const s = { user: { id: 'local-user', name: '本地体验' } };
       localStorage.setItem(SESSION_KEY, JSON.stringify(s));
       return s;
@@ -102,8 +110,17 @@ function currentSession() {
 }
 
 function setSession(s) {
-  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-  else localStorage.removeItem(SESSION_KEY);
+  try {
+    if (s) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      localStorage.removeItem(GUEST_KEY);
+    } else {
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.setItem(GUEST_KEY, '1');
+    }
+  } catch (e) {
+    console.warn('[Jiangpin] 会话写入失败', e.message);
+  }
 }
 
 function uid() {
@@ -384,6 +401,15 @@ export function createLocalCloud() {
       const name = String(account).replace(/@.*$/, '').slice(0, 12) || '本地体验';
       const s = { user: { id: 'local-user', name } };
       setSession(s);
+      /* 本地演示只有一个账号：改了登录名就同步资料，避免顶栏还显示「本地体验」 */
+      try {
+        const db = loadStore();
+        const row = db.tables.profiles.find((r) => same(r.owner_id, 'local-user'));
+        if (row && row.username !== name) {
+          row.username = name;
+          saveStore();
+        }
+      } catch (_) { /* 资料同步失败不影响登录 */ }
       return { data: s, error: null };
     },
     async signInWithOAuth() {

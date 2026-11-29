@@ -22,6 +22,20 @@ export const judgeConfig = {
   base: '',
 };
 
+/**
+ * 公共评测兜底
+ * ------------------------------------------------------------
+ * 纯静态托管（GitHub Pages / 任意静态空间）没有 Node，跑不了 g++。
+ * 当同源 /api/judge 不存在（404）或连不上时，自动改用 Judge0 公共评测机，
+ * 这样线上也能真正判 C++。代价是代码会发送到第三方（ce.judge0.com），
+ * 敏感题目请自建 judge-service 后在「站点设置」里填地址。
+ */
+export const publicJudge = {
+  enabled: true,
+  judge0: 'https://ce.judge0.com',
+  languageId: 105, // C++ (GCC 14.1.0)
+};
+
 const JUDGE_OVERRIDE_KEY = 'jiangpin.judgeBase';
 let runtimeBase = '';
 

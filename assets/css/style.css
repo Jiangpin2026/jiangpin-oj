@@ -1137,6 +1137,11 @@ table.tbl td, .admin-table td { border-bottom-color: rgba(120, 138, 170, .14); }
   /* 顶栏在窄屏收紧，避免右侧用户区顶出视口 */
   .topbar__inner { gap: 10px; }
   .topbar__right { gap: 6px; min-width: 0; }
+  .brand { min-width: 0; }
+  .brand__text {
+    display: block; max-width: 40vw;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .brand__sub { display: none; }
   .user-chip { padding: 3px 9px 3px 3px; }
   .user-chip__name { max-width: 76px; }
@@ -1157,4 +1162,12 @@ table.tbl td, .admin-table td { border-bottom-color: rgba(120, 138, 170, .14); }
 /* 13. 尊重减少动效偏好 */
 @media (prefers-reduced-motion: reduce) {
   .stat-card:hover, .set-card:hover, .contest-row:hover, .btn:hover { transform: none; }
+}
+
+/* 14. 超窄屏（≤480px）：站点名可配后容易顶出视口，进一步收紧顶栏 */
+@media (max-width: 480px) {
+  .topbar__inner { padding: 0 14px; gap: 8px; }
+  .brand__text { max-width: 84px; }
+  .user-chip__name, .user-chip__lv { display: none; }
+  .user-chip { padding: 3px; }
 }

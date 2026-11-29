@@ -406,7 +406,7 @@ export async function render(root, params) {
         <div class="verdict__icon">${result.status === 'AC' ? '🎉' : result.status === 'WA' ? '❌' : result.status === 'TLE' ? '⏱' : '⚠️'}</div>
         <div style="flex:1;min-width:0">
           <b>${m.label} · ${m.text}</b>
-          <small>通过 ${result.passed}/${result.total} 个测试点 · 得分 ${result.score} · 耗时 ${result.time} ms</small>
+          <small>通过 ${result.passed}/${result.total} 个测试点 · 得分 ${result.score} · 耗时 ${result.time} ms${result.provider === 'judge0' ? ' · 公共评测机' : ''}</small>
           ${result.message ? `<small style="display:block;margin-top:3px;opacity:.9">${esc(result.message)}</small>` : ''}
           <div class="testcases">
             ${(result.results || []).map((r, i) => {

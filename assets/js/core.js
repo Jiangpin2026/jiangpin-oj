@@ -23,6 +23,7 @@ export const state = {
   session: null,       // { user: { id, name, avatarUrl } }
   profile: null,       // profiles 行
   solvedIds: null,     // Set<number> 已通过题目
+  siteName: 'Jiangpin练习站', // 站点设置里的站点名称
   ready: false,
 };
 

@@ -8,7 +8,7 @@
  * 本地预览时由同源的 server.mjs 提供该接口（同时托管静态页面）。
  */
 
-import { judgeEndpoint, judgeHealthEndpoint, judgeBaseUrl } from './config.js';
+import { judgeEndpoint, judgeHealthEndpoint, judgeBaseUrl, publicJudge } from './config.js';
 
 export const LANGUAGE = {
   id: 'cpp',
@@ -89,6 +89,18 @@ export async function judge(code, tests, opts = {}) {
 
   if (opts.onProgress) opts.onProgress(0, list.length);
 
+  try {
+    return await judgeLocal(code, list, { ...opts, timeLimit, memoryLimit });
+  } catch (e) {
+    if (!(e instanceof JudgeUnavailable) || !publicJudge.enabled) throw e;
+    /* 本地 / 自建判题机不可用：静态托管（GitHub Pages 等）走公共评测 */
+    return await judgePublic(code, list, { ...opts, timeLimit, memoryLimit });
+  }
+}
+
+/* ---------------- 自建判题服务（g++ 真实编译） ---------------- */
+async function judgeLocal(code, list, opts) {
+  const { timeLimit, memoryLimit } = opts;
   let res;
   try {
     res = await fetch(JUDGE_ENDPOINT, {
@@ -108,7 +120,8 @@ export async function judge(code, tests, opts = {}) {
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    if (res.status === 404) {
+    /* 纯静态托管对 POST 通常返回 404 / 405 / 501，视为「没有判题服务」 */
+    if ([404, 405, 501, 502, 503].includes(res.status)) {
       throw new JudgeUnavailable('当前环境没有判题服务（/api/judge 不可用）。C++ 评测需要服务端编译，请用 `node server.mjs` 启动。');
     }
     throw new Error(`判题服务返回 ${res.status}${text ? '：' + text.slice(0, 120) : ''}`);
@@ -134,5 +147,119 @@ export async function judge(code, tests, opts = {}) {
     results,
     message: data.message || (failed ? failed.message || '' : '全部测试点通过'),
     compileError: data.compileError || null,
+    provider: data.provider || (judgeBaseUrl() ? 'remote' : 'native'),
+  };
+}
+
+/* ---------------- 公共评测（Judge0 CE，浏览器直连） ---------------- */
+const J0_STATUS = {
+  1: 'PENDING', 2: 'PENDING', 3: 'AC', 4: 'WA', 5: 'TLE', 6: 'CE',
+  7: 'RE', 8: 'RE', 9: 'RE', 10: 'RE', 11: 'RE', 12: 'RE', 13: 'RE', 14: 'RE',
+};
+
+function b64decode(s) {
+  if (!s) return '';
+  try {
+    const bin = atob(s);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  } catch (_) {
+    return String(s);
+  }
+}
+
+function b64encode(s) {
+  const bytes = new TextEncoder().encode(String(s ?? ''));
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
+
+async function judge0Once(code, test, { timeLimit, memoryLimit }, retry = 1) {
+  const body = JSON.stringify({
+    source_code: b64encode(code),
+    language_id: publicJudge.languageId,
+    stdin: b64encode(test.input || ''),
+    expected_output: b64encode(test.output || ''),
+    cpu_time_limit: Math.max(0.5, timeLimit / 1000),
+    wall_time_limit: Math.max(2, (timeLimit / 1000) * 3),
+    memory_limit: Math.max(16384, memoryLimit * 1024),
+  });
+  let res;
+  try {
+    res = await fetch(`${publicJudge.judge0}/submissions?base64_encoded=true&wait=true`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+  } catch (e) {
+    throw new Error('连接公共评测机失败，请检查网络后重试');
+  }
+  if (res.status === 429 && retry > 0) {
+    await new Promise((r) => setTimeout(r, 1200));
+    return judge0Once(code, test, { timeLimit, memoryLimit }, retry - 1);
+  }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(`公共评测机返回 ${res.status}${t ? '：' + t.slice(0, 80) : ''}（公共评测有频率限制，请稍后再试）`);
+  }
+  const d = await res.json();
+  const st = J0_STATUS[d.status?.id] || 'RE';
+  return {
+    status: st,
+    time: Math.round(Number(d.time || 0) * 1000),
+    stdout: b64decode(d.stdout),
+    stderr: b64decode(d.stderr),
+    compileOutput: b64decode(d.compile_output),
+    message: st === 'WA' ? '输出与期望不一致' : (d.status?.description || ''),
+  };
+}
+
+async function judgePublic(code, list, opts) {
+  const results = new Array(list.length);
+  let done = 0;
+  let compileError = null;
+
+  /* 编译错误只需测一次就知道，先跑第一个点，CE 直接返回 */
+  const first = await judge0Once(code, list[0], opts);
+  results[0] = first;
+  done = 1;
+  if (opts.onProgress) opts.onProgress(done, list.length);
+
+  if (first.status === 'CE') {
+    return {
+      status: 'CE', passed: 0, total: list.length, score: 0, time: 0,
+      results: results.map(() => ({ status: 'CE', time: 0 })),
+      message: '编译错误',
+      compileError: first.compileOutput || first.stderr || '编译失败',
+      provider: 'judge0',
+    };
+  }
+
+  /* 其余测试点并发 2 个，兼顾速度与公共接口频率限制 */
+  let cursor = 1;
+  const worker = async () => {
+    while (cursor < list.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await judge0Once(code, list[idx], opts);
+      done += 1;
+      if (opts.onProgress) opts.onProgress(done, list.length);
+    }
+  };
+  await Promise.all([worker(), worker()]);
+
+  const passed = results.filter((r) => r && r.status === 'AC').length;
+  const failed = results.find((r) => r && r.status !== 'AC');
+  return {
+    status: failed ? failed.status : 'AC',
+    passed,
+    total: list.length,
+    score: Math.round((passed / list.length) * 100),
+    time: results.reduce((s, r) => s + (r?.time || 0), 0),
+    results,
+    message: failed ? (failed.message || '') : '全部测试点通过',
+    compileError,
+    provider: 'judge0',
   };
 }

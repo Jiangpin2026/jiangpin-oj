@@ -38,12 +38,28 @@ Windows 也可以直接双击 `start.cmd`。
 
 `server.mjs` 已把静态站点和判题接口挂在同一个进程：
 
-- `POST /api/judge` —— 提交代码（`{ source, language, problemId?, tests: [{input, output}], timeLimit }`）
+- `POST /api/judge` —— 提交代码（`{ code, language, tests: [{input, output}], timeLimit, memoryLimit }`）
 - `GET /api/health` —— 服务状态（`?deep=1` 会实际编译一次做深检）
 - 限流 40 次/分钟/IP
 
-需要本机有 `g++`（评测端使用 C++17）。`judge-service/` 是可以单独部署到任意 Node 主机的判题服务副本，
-部署后在「管理后台 → 站点设置 → 判题服务」填它的地址即可（站点级配置，仅管理员可改）。
+需要本机有 `g++`（评测端使用 C++17）。`judge-service/` 是可以单独部署到任意 Node 主机的判题服务副本
+（带 `Dockerfile`，`docker build` 一条命令即可），部署后在「管理后台 → 站点设置 → 判题服务」填它的地址即可
+（站点级配置，仅管理员可改）。
+
+三种评测后端按可用性择优：
+
+1. **native**：本机 / 子进程调用 `g++`，真实编译运行（默认）
+2. **judge0**：远端 Judge0 CE 服务
+3. **wandbox**：最后兜底
+
+### 纯静态托管也能评测
+
+GitHub Pages 这类环境没有 Node，`/api/judge` 不可用时前端会自动切到 **Judge0 公共评测机**
+（`ce.judge0.com`，C++ GCC 14.1），浏览器直连、无需后端，评测结果会标注「公共评测机」。
+
+代价是**提交的代码会发送到第三方**。题目或数据敏感时，请自建 `judge-service/` 并在后台填地址，
+前端会优先走你配置的判题服务。若完全不想用公共评测，把 `assets/js/config.js` 里
+`publicJudge.enabled` 改为 `false`。
 
 ## 目录结构
 
@@ -61,26 +77,28 @@ assets/js/
   markdown.js           题面 Markdown 渲染
   seed.js / solutions-seed.js   演示数据
   pages/                各页面模块（首页/题库/题目/比赛/题单/排行/后台…）
-judge-service/          独立判题服务（core.mjs 内核 + server.mjs 外壳）
+judge-service/          独立判题服务（core.mjs 内核 + server.mjs 外壳 + Dockerfile）
 server.mjs              静态托管 + 同源判题接口
 start.cmd               Windows 一键启动
 ```
 
 ## 部署
 
-- **纯静态托管**：只上传 `index.html` 与 `assets/`，此时没有判题接口，页面会提示「判题服务未启动」；
-  在非 `localhost` 的纯静态域名（如 `*.github.io`）下会自动进入**本地演示模式**，数据存在访客自己的浏览器里。
-- **带判题**：用支持 Node 的环境跑 `server.mjs`，或把 `judge-service/` 单独部署后在前端配置其地址
+- **纯静态托管**：只上传 `index.html` 与 `assets/`。在非 `localhost` 的纯静态域名（如 `*.github.io`）下会自动进入
+  **本地演示模式**（数据存在访客自己的浏览器里），评测走 Judge0 公共评测机，**可以真实判 C++**。
+- **完整自托管**：用支持 Node 的环境跑 `server.mjs`（站点 + 同源判题），或用静态托管 + 单独部署 `judge-service/`。
 
 线上示例：
 
 - 仓库：<https://github.com/Jiangpin2026/jiangpin-oj>
-- GitHub Pages（纯静态演示，无判题）：<https://jiangpin2026.github.io/jiangpin-oj/>
+- GitHub Pages（静态演示，判题走公共评测）：<https://jiangpin2026.github.io/jiangpin-oj/>
 
 ## 管理员
 
-站点还没有管理员时，第一个注册的账号会自动成为管理员；
+站点还没有管理员时，第一个注册的账号会自动成为管理员；也可以在后台 403 页用一次性「管理员启动码」激活。
 之后可以在「管理后台 → 用户与权限」给其他人授予或取消管理员。
+
+为防锁死，**最后一位管理员不能取消自己**（会提示并拒绝）。
 
 ## 说明
 

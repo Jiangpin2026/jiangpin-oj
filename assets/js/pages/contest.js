@@ -122,11 +122,13 @@ export async function render(root, params) {
             <div style="font-size:11.5px;color:rgba(255,255,255,.7);letter-spacing:.5px">${st.key === 'upcoming' ? '距开始' : st.key === 'running' ? '距结束' : '已结束'}</div>
             <div class="countdown" id="countdown">${st.key === 'upcoming' ? countdownText(startMs) : st.key === 'running' ? countdownText(endMs) : '—'}</div>
           </div>
-          ${isLoggedIn()
-            ? (myReg
-              ? `<button class="btn btn--light" disabled>✓ 已报名</button>`
-              : `<button class="btn btn--light" id="btn-register">报名参赛</button>`)
-            : `<button class="btn btn--light" id="btn-register">登录后报名</button>`}
+          ${st.key === 'ended'
+            ? '<button class="btn btn--light" disabled>比赛已结束</button>'
+            : (isLoggedIn()
+              ? (myReg
+                ? `<button class="btn btn--light" disabled>✓ 已报名</button>`
+                : `<button class="btn btn--light" id="btn-register">报名参赛</button>`)
+              : `<button class="btn btn--light" id="btn-register">登录后报名</button>`)}
           ${st.key === 'running' && problems.length ? `<a class="btn btn--outline" href="#/problem/${problems[0].id}?contest=${id}">开始作答</a>` : ''}
         </div>
       </div>
@@ -155,6 +157,7 @@ export async function render(root, params) {
   /* 报名 */
   root.querySelector('#btn-register')?.addEventListener('click', async (e) => {
     if (!isLoggedIn()) { openLogin(); return; }
+    if (st.key === 'ended') { toast('比赛已结束，报名通道已关闭', 'err'); return; }
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = '报名中…';

@@ -1,6 +1,6 @@
 import { cloud, state, loadSession, isLoggedIn, localMode } from './core.js';
 import { ensureProfile, getSolvedIds, getSettings } from './data.js';
-import { mountChrome, renderUserSlot, markNav } from './layout.js';
+import { mountChrome, renderUserSlot, markNav, applySiteName } from './layout.js';
 import * as home from './pages/home.js';
 import * as problems from './pages/problems.js';
 import * as problem from './pages/problem.js';
@@ -77,7 +77,7 @@ async function renderRoute() {
   if (route.key && m) params.set(route.key, decodeURIComponent(m[1]));
 
   markNav(route.nav);
-  document.title = `${route.title} · Jiangpin练习站`;
+  document.title = `${route.title} · ${state.siteName}`;
   window.scrollTo({ top: 0 });
 
   try {
@@ -138,8 +138,9 @@ async function boot() {
 
   await restoreAuth();
   await refreshState();
-  /* 先把站点级设置（判题服务地址等）同步到运行配置，再渲染页面 */
-  await getSettings().catch((e) => console.warn('[Jiangpin] 站点设置读取失败', e.message));
+  /* 先把站点级设置（判题服务地址、站点名称等）同步到运行配置，再渲染页面 */
+  const settings = await getSettings().catch((e) => { console.warn('[Jiangpin] 站点设置读取失败', e.message); return null; });
+  if (settings?.site_name) applySiteName(settings.site_name);
   await renderRoute();
 
   window.addEventListener('hashchange', renderRoute);
