@@ -68,8 +68,14 @@ start.cmd               Windows 一键启动
 
 ## 部署
 
-- **纯静态托管**：只上传 `index.html` 与 `assets/`，此时没有判题接口，页面会提示「判题服务未启动」
+- **纯静态托管**：只上传 `index.html` 与 `assets/`，此时没有判题接口，页面会提示「判题服务未启动」；
+  在非 `localhost` 的纯静态域名（如 `*.github.io`）下会自动进入**本地演示模式**，数据存在访客自己的浏览器里。
 - **带判题**：用支持 Node 的环境跑 `server.mjs`，或把 `judge-service/` 单独部署后在前端配置其地址
+
+线上示例：
+
+- 仓库：<https://github.com/Jiangpin2026/jiangpin-oj>
+- GitHub Pages（纯静态演示，无判题）：<https://jiangpin2026.github.io/jiangpin-oj/>
 
 ## 管理员
 

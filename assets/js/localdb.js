@@ -5,12 +5,14 @@ import { seedData } from './seed.js';
 const STORE_KEY = 'codevalley.localdb.v2';
 const SESSION_KEY = 'codevalley.session.v2';
 
-/* 本地模式判定：本地地址，或显式 ?local=1 */
+/* 本地模式判定：本地地址、显式 ?local=1、或纯静态托管（无云端接口） */
 export function isLocalMode() {
   const { protocol, hostname } = location;
   if (protocol === 'file:') return true;
   if (new URLSearchParams(location.search).get('local') === '1') return true;
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0' || hostname === '[::1]';
+  /* GitHub Pages 这类纯静态托管没有云端接口（跨域会被拦），直接走本地演示数据 */
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0' || hostname === '[::1]') return true;
+  return /\.github\.io$/i.test(hostname);
 }
 
 /* ---------------- 存储 ---------------- */
