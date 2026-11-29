@@ -256,13 +256,26 @@ export async function getProfileByOwner(ownerId) {
   return res.data;
 }
 
+/* 首次建号时的默认昵称：优先用会话里的邮箱/昵称，避免一律变成「同学XXXX」 */
+function defaultNickname(session, uid) {
+  const u = session?.user || {};
+  const cands = [
+    u.name, u.nickname, u.username, u.displayName,
+    u.email ? String(u.email).split('@')[0] : '',
+    u.phone ? String(u.phone) : '',
+  ];
+  const hit = cands.find((v) => typeof v === 'string' && v.trim());
+  if (hit) return hit.trim().slice(0, 20);
+  return `同学${String(uid).slice(-4)}`;
+}
+
 export async function ensureProfile() {
   if (!isLoggedIn()) return null;
   const uid = myUid();
   if (!uid) return null;
   let p = await getProfileByOwner(uid);
   if (!p) {
-    const fallback = state.session?.user?.name || `同学${uid.slice(-4)}`;
+    const fallback = defaultNickname(state.session, uid);
     const rows = unwrap(
       await cloud.database.from('profiles').insert({ username: fallback }).select()
     );
@@ -271,7 +284,11 @@ export async function ensureProfile() {
     if (p) {
       try {
         const claim = await claimAdmin('');
-        if (claim?.ok) p = (await getProfileByOwner(uid)) || p;
+        if (claim?.ok) {
+          p = (await getProfileByOwner(uid)) || p;
+        } else if (claim?.reason && claim.reason !== 'BAD_CODE') {
+          console.warn('[Jiangpin] 管理员引导未完成：', claim.reason);
+        }
       } catch (e) {
         console.warn('[Jiangpin] 管理员引导失败', e.message);
       }
