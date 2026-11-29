@@ -2,7 +2,7 @@ import { cloud, state, esc, toast, avatarHtml, levelOf, go, isLoggedIn, displayN
 import { getSettings } from './data.js';
 
 /* ==================== 弹窗 ==================== */
-export function openModal({ title, subtitle = '', body, wide = false, onMount }) {
+export function openModal({ title, subtitle = '', body, wide = false, onMount, onClose }) {
   const root = document.getElementById('modal-root');
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
@@ -18,9 +18,15 @@ export function openModal({ title, subtitle = '', body, wide = false, onMount })
       <div class="modal__body">${body}</div>
     </div>`;
   root.appendChild(mask);
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     mask.remove();
     document.removeEventListener('keydown', onKey);
+    if (onClose) {
+      try { onClose(); } catch (_) { /* 关闭钩子里的异常不该影响关窗 */ }
+    }
   };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
@@ -57,6 +63,11 @@ let countdownTimer = null;
 export function openLogin() {
   pendingOtp = null;
   const body = `
+    ${localMode ? `<div class="demo-tip">
+      <b>演示模式</b>：本站点没有接入邮件服务，<b>不会真的发送邮件或短信</b>。
+      点「获取验证码」会自动填入演示验证码，也可以自己输入任意 4 位以上数字；
+      演示环境只有一个本地账号，数据保存在当前浏览器。
+    </div>` : ''}
     <div class="tabs--auth">
       <button data-tab="email" class="${authTab === 'email' ? 'is-active' : ''}">邮箱验证码</button>
       <button data-tab="phone" class="${authTab === 'phone' ? 'is-active' : ''}">手机号验证码</button>
@@ -90,6 +101,11 @@ export function openLogin() {
     title: '登录 Jiangpin练习站',
     subtitle: '登录后即可打卡、提交代码、参加比赛',
     body,
+    onClose() {
+      /* 关窗时停掉倒计时，避免定时器在后台空转 */
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    },
     onMount(modal) {
       const accountEl = modal.querySelector('#auth-account');
       const codeEl = modal.querySelector('#auth-code');
@@ -108,6 +124,10 @@ export function openLogin() {
         authTab = tab;
         pendingOtp = null;
         setMsg('');
+        /* 切换邮箱/手机号时重置倒计时，否则上一轮的重发冷却会卡住新标签页的按钮 */
+        clearInterval(countdownTimer);
+        sendBtn.disabled = false;
+        sendBtn.textContent = '获取验证码';
         modal.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
         const isEmail = tab === 'email';
         labelEl.textContent = isEmail ? '邮箱地址' : '手机号码';
@@ -168,7 +188,16 @@ export function openLogin() {
           isExistingUser: data.isExistingUser,
           kind: authTab,
         };
-        setMsg('验证码已发送，请查收', true);
+
+        /* 演示模式不会真的发信：直接给出验证码并说清楚，避免用户去邮箱干等 */
+        if (localMode) {
+          codeEl.value = '1234';
+          setMsg('演示模式不会发送真实邮件，已填入验证码 1234，点「登录 / 注册」即可', true);
+          startCountdown();
+          return;
+        }
+
+        setMsg('验证码已发送，请查收（没收到请检查垃圾邮件，或改用手机号验证）', true);
         startCountdown();
         codeEl.focus();
       };

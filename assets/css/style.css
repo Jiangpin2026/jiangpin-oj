@@ -570,6 +570,21 @@ table.tbl tbody tr:last-child td { border-bottom: 0; }
 .form-msg--err { color: var(--red); }
 .form-msg--ok { color: var(--green); }
 
+/* 演示模式提示：不会真发验证码，必须在界面上说清楚 */
+.demo-tip {
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-2);
+  background: rgba(47, 111, 237, .08);
+  border: 1px solid rgba(47, 111, 237, .22);
+  border-radius: var(--radius-sm);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+.demo-tip b { color: var(--brand-dark); }
+
 /* Toast */
 .toast-root { position: fixed; z-index: 300; bottom: 26px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast {
