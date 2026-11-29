@@ -1,6 +1,6 @@
 import { cloud, state, loadSession, isLoggedIn, localMode } from './core.js';
 import { ensureProfile, getSolvedIds, getSettings, loadAvatarIndex, countUnread } from './data.js';
-import { mountChrome, renderUserSlot, markNav, applySiteName } from './layout.js';
+import { mountChrome, renderUserSlot, markNav, applySiteName, refreshUnread } from './layout.js';
 import * as home from './pages/home.js';
 import * as problems from './pages/problems.js';
 import * as problem from './pages/problem.js';
@@ -155,6 +155,11 @@ async function boot() {
     await refreshState();
     await renderRoute();
   });
+
+  /* 停在站内其它页面时也能收到私信提醒：每 60 秒查一次未读数（只在变化时重绘顶栏） */
+  setInterval(() => {
+    if (isLoggedIn()) refreshUnread().catch(() => null);
+  }, 60000);
 }
 
 boot();

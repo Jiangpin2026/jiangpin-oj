@@ -320,13 +320,18 @@ export function renderUserSlot() {
 /* 未读数刷新：发完私信或读完消息后调用，顶栏红点会立刻更新 */
 export async function refreshUnread() {
   if (!isLoggedIn()) {
-    state.unread = 0;
-    renderUserSlot();
+    if (state.unread) {
+      state.unread = 0;
+      renderUserSlot();
+    }
     return 0;
   }
-  state.unread = await countUnread().catch(() => Number(state.unread) || 0);
-  renderUserSlot();
-  return state.unread;
+  const next = await countUnread().catch(() => Number(state.unread) || 0);
+  if (next !== Number(state.unread)) {
+    state.unread = next;
+    renderUserSlot();
+  }
+  return next;
 }
 
 export function mountChrome() {
