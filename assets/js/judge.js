@@ -50,6 +50,35 @@ const JUDGE_ENDPOINT = judgeEndpoint();
 
 export class JudgeUnavailable extends Error {}
 
+/* ---------------- 判题通道选择 ----------------
+ * 记住「同源判题是否可用」，避免每次提交都去撞一次 404/405。
+ * 浏览器对失败的 fetch 一定会在控制台留一条红色 resource 记录，
+ * 所以静态托管直接认定了走公共评测，连探测都省掉。
+ */
+const JUDGE_MODE_KEY = 'jiangpin.judgeMode';
+
+function readJudgeMode() {
+  try { return localStorage.getItem(JUDGE_MODE_KEY) || ''; } catch (_) { return ''; }
+}
+
+function writeJudgeMode(mode) {
+  try { localStorage.setItem(JUDGE_MODE_KEY, mode); } catch (_) { /* 隐私模式忽略 */ }
+}
+
+/* 纯静态托管不可能有 Node 后端 */
+function isStaticHost() {
+  const { protocol, hostname } = location;
+  if (protocol === 'file:') return true;
+  return /\.(github\.io|gitee\.io|pages\.dev|netlify\.app|vercel\.app|surge\.sh)$/i.test(hostname);
+}
+
+/** 当前提交会走哪个通道：'local'（自建 g++）还是 'public'（Judge0） */
+export function judgeChannel() {
+  if (judgeBaseUrl()) return 'local';
+  if (isStaticHost()) return 'public';
+  return readJudgeMode() === 'public' ? 'public' : 'local';
+}
+
 /**
  * 查询判题机状态（用于题目页显示「评测机：本地 / 云端」）
  */
@@ -90,10 +119,14 @@ export async function judge(code, tests, opts = {}) {
   if (opts.onProgress) opts.onProgress(0, list.length);
 
   try {
-    return await judgeLocal(code, list, { ...opts, timeLimit, memoryLimit });
+    if (judgeChannel() === 'public') throw new JudgeUnavailable('static-host');
+    const out = await judgeLocal(code, list, { ...opts, timeLimit, memoryLimit });
+    writeJudgeMode('local');
+    return out;
   } catch (e) {
     if (!(e instanceof JudgeUnavailable) || !publicJudge.enabled) throw e;
     /* 本地 / 自建判题机不可用：静态托管（GitHub Pages 等）走公共评测 */
+    writeJudgeMode('public');
     return await judgePublic(code, list, { ...opts, timeLimit, memoryLimit });
   }
 }

@@ -1171,3 +1171,18 @@ table.tbl td, .admin-table td { border-bottom-color: rgba(120, 138, 170, .14); }
   .user-chip__name, .user-chip__lv { display: none; }
   .user-chip { padding: 3px; }
 }
+
+/* 15. 公共评测提示（纯静态托管下代码会发往第三方评测机） */
+.judge-note {
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+  background: rgba(255, 245, 226, .62);
+  border: 1px solid rgba(224, 138, 0, .28);
+  border-radius: var(--radius-sm);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+.judge-note b { color: #8a5a00; }

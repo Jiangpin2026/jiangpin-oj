@@ -10,7 +10,7 @@ import {
 } from '../data.js';
 import { openLogin, openModal } from '../layout.js';
 import { renderMarkdown } from '../markdown.js';
-import { judge, LANGUAGE, CODE_TEMPLATE, statusMeta, JudgeUnavailable } from '../judge.js';
+import { judge, judgeChannel, LANGUAGE, CODE_TEMPLATE, statusMeta, JudgeUnavailable } from '../judge.js';
 
 export async function render(root, params) {
   const id = num(params.get('id') || params.id, 0);
@@ -130,6 +130,10 @@ export async function render(root, params) {
               <button class="btn btn--primary btn--sm" id="btn-submit">提交评测</button>
             </div>
           </div>
+          ${judgeChannel() === 'public'
+            ? `<p class="judge-note">本站在纯静态环境下运行，评测由 <b>Judge0 公共评测机</b>（GCC 14.1）完成，
+                 代码会发送到 ce.judge0.com；请勿提交含敏感信息的代码。</p>`
+            : ''}
           <div id="result-area" style="margin-top:12px"></div>
           <div class="hint-box" style="margin-top:12px">
             <b>C++17</b>：用 <code>cin</code> / <code>scanf</code> 读入，<code>cout</code> / <code>printf</code> 输出。
@@ -401,6 +405,13 @@ export async function render(root, params) {
       return;
     }
     const m = statusMeta(result.status);
+    /* 实际走了公共评测（静态托管兜底）时补一条说明，避免用户不知情 */
+    if (result.provider === 'judge0' && !root.querySelector('.judge-note')) {
+      const note = document.createElement('p');
+      note.className = 'judge-note';
+      note.innerHTML = '当前环境没有自建评测服务，本次评测由 <b>Judge0 公共评测机</b>（GCC 14.1）完成，代码会发送到 ce.judge0.com。';
+      resultArea.parentNode.insertBefore(note, resultArea);
+    }
     resultArea.innerHTML = `
       <div class="verdict verdict--${m.cls}">
         <div class="verdict__icon">${result.status === 'AC' ? '🎉' : result.status === 'WA' ? '❌' : result.status === 'TLE' ? '⏱' : '⚠️'}</div>

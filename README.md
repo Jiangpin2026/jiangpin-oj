@@ -80,6 +80,7 @@ assets/js/
 judge-service/          独立判题服务（core.mjs 内核 + server.mjs 外壳 + Dockerfile）
 server.mjs              静态托管 + 同源判题接口
 start.cmd               Windows 一键启动
+CHANGELOG.md            版本变更说明
 ```
 
 ## 部署
