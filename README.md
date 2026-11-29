@@ -91,8 +91,18 @@ CHANGELOG.md            版本变更说明
 
 线上示例：
 
+- **正式站点（云端数据库 + 真实邮箱验证码 + 自建 g++ 判题）**：<https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>
 - 仓库：<https://github.com/Jiangpin2026/jiangpin-oj>
-- GitHub Pages（静态演示，判题走公共评测）：<https://jiangpin2026.github.io/jiangpin-oj/>
+- GitHub Pages（纯静态演示，数据存浏览器，判题走公共评测）：<https://jiangpin2026.github.io/jiangpin-oj/>
+
+两种部署的区别：
+
+| | 正式站点 | GitHub Pages |
+|---|---|---|
+| 数据 | 云端 PostgreSQL，跨设备同步 | 访客浏览器 localStorage |
+| 注册 | 真实邮箱/手机验证码 | 演示模式，任意 4 位数字 |
+| 判题 | 自建 g++（native 编译） | Judge0 公共评测机 |
+| 多人协作 | 支持 | 各人独立 |
 
 ## 管理员
 

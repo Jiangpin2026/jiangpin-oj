@@ -1,6 +1,43 @@
 # 变更说明
 
-当前版本 **v1.2.1**（2026-11-29）｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜在线演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+当前版本 **v1.3.0**（2026-11-29）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+
+---
+
+## v1.3.0 · 正式站点发布（云端模式）
+
+### 发布内容
+
+站点以 **Node HTTP 服务**形式发布到 WorkBuddy 托管（`http-service`），一个进程同时提供静态页面与
+`/api/judge` 评测接口，因此正式站点具备完整的判题能力。
+
+| 能力 | 正式站点 | GitHub Pages |
+|---|---|---|
+| 数据存储 | 云端 PostgreSQL（11 张表，全开 RLS） | 访客浏览器 localStorage |
+| 注册登录 | **真实邮箱 / 手机验证码** | 演示模式（任意 4 位数字） |
+| 评测 | **自建 g++**（native，沙箱内 g++ 13.3） | Judge0 公共评测机 |
+| 多人可见 | 是，跨设备同步 | 否，每人独立 |
+| 后台管理 | 是，管理员可管理全站 | 仅本机演示账号 |
+
+### 上线验证
+
+- 首页/题库读取云端数据：`/.cloud/database/rest/*` 全部 200，题库 10 题、比赛 3 场正常渲染
+- 真实验证码：`POST /.cloud/auth/v1/verification` 返回 200 + `verification_id`，界面提示「验证码已发送，请查收」
+- 判题：`GET /api/health?deep=1` → `provider=native`，`g++ (Ubuntu 13.3.0) 13.3.0`；
+  `POST /api/judge` 提交 A+B 两测试点 → **AC 2/2**，耗时 1 ms
+- 权限：未登录访问 `#/admin` 命中 403；未登录提交代码会提示先登录
+- 数据库现状：5 个演示账号、**0 位管理员**、10 题、3 场比赛、判题地址留空（走同源）
+
+### 管理员引导
+
+站点当前没有管理员，**第一个注册的账号会自动成为管理员**（`profiles` 建立后自动调用
+`claim_admin('')`）。若自动升级未生效，用一次性启动码 `JP-8K3Q-9XZ2` 在后台 403 页激活；
+启动码用后即失效。
+
+### 备注
+
+GitHub Pages 演示站继续保留，两个站点数据互不相通：Pages 用于快速预览界面，正式站点用于真实使用。
+
 
 ---
 
