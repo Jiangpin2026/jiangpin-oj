@@ -1,4 +1,4 @@
-import { cloud, state, isLoggedIn, num } from './core.js';
+import { cloud, state, isLoggedIn, num, cacheAvatars } from './core.js';
 import { setRuntimeJudgeBase } from './config.js';
 
 /* 统一错误处理：把 { data, error } 变成 throw */
@@ -256,6 +256,27 @@ export async function getProfileByOwner(ownerId) {
   return res.data;
 }
 
+/* 启动时把全站头像拉进内存索引：很多地方只拿得到用户名，也能据此显示照片。
+ * 头像以 data URL 存在 profiles 里，一次全量拉取会偏重，因此只取最活跃的 150 位，
+ * 其余用户在看排行榜/主页时由 avatar_url 字段单独带出来。 */
+export async function loadAvatarIndex(limit = 150) {
+  const res = await cloud.database
+    .from('profiles')
+    .select('owner_id, username, avatar_url, exp')
+    .order('exp', { ascending: false })
+    .limit(limit);
+  if (res.error) return [];
+  cacheAvatars(res.data || []);
+  return res.data || [];
+}
+
+/** 保存我的头像（dataUrl 为空表示恢复成字母头像） */
+export async function setMyAvatar(dataUrl) {
+  const row = await updateProfile({ avatar_url: dataUrl || null });
+  cacheAvatars([row]);
+  return row;
+}
+
 /* 首次建号时的默认昵称：优先用会话里的邮箱/昵称，避免一律变成「同学XXXX」 */
 function defaultNickname(session, uid) {
   const u = session?.user || {};
@@ -317,6 +338,7 @@ export async function updateProfile(patch) {
   const row = (rows || [])[0];
   if (!row) throw new Error('资料未更新成功，请稍后重试');
   state.profile = row;
+  cacheAvatars([row]);
   return row;
 }
 
@@ -498,6 +520,140 @@ export async function createComment(problemId, content) {
 
 export async function deleteComment(id) {
   return deleteRow('comments', id);
+}
+
+/* ================= 私信 ================= */
+/* 表结构：from_id / from_name / to_id / to_name / content / is_read
+ * 双方都是参与者，RLS 只允许收发双方读到这条消息，管理员也读不到。 */
+
+function mergeMessages(a, b) {
+  const seen = new Set();
+  const rows = [];
+  for (const m of [...(a || []), ...(b || [])]) {
+    const key = String(m.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(m);
+  }
+  return rows.sort((x, y) => Number(x.id) - Number(y.id));
+}
+
+/** 拉取与某个人的完整对话（按时间正序） */
+export async function listThread(peerId, limit = 200) {
+  if (!isLoggedIn() || !peerId) return [];
+  const me = myUid();
+  const [sent, recv] = await Promise.all([
+    cloud.database.from('messages').select('*').eq('from_id', me).eq('to_id', peerId)
+      .order('id', { ascending: false }).limit(limit),
+    cloud.database.from('messages').select('*').eq('from_id', peerId).eq('to_id', me)
+      .order('id', { ascending: false }).limit(limit),
+  ]);
+  if (sent.error && recv.error) throw new Error(sent.error.message || '私信加载失败');
+  return mergeMessages(sent.data, recv.data);
+}
+
+/** 增量拉取：只取比 afterId 更新的消息，供轮询使用 */
+export async function listNewMessages(peerId, afterId = 0) {
+  if (!isLoggedIn() || !peerId) return [];
+  const me = myUid();
+  const [sent, recv] = await Promise.all([
+    cloud.database.from('messages').select('*').eq('from_id', me).eq('to_id', peerId).gt('id', afterId).limit(100),
+    cloud.database.from('messages').select('*').eq('from_id', peerId).eq('to_id', me).gt('id', afterId).limit(100),
+  ]);
+  if (sent.error && recv.error) return [];
+  return mergeMessages(sent.data, recv.data);
+}
+
+/** 会话列表：按最近一条消息倒序，带未读数 */
+export async function listConversations(limit = 500) {
+  if (!isLoggedIn()) return [];
+  const me = myUid();
+  const [sent, recv] = await Promise.all([
+    cloud.database.from('messages').select('*').eq('from_id', me).order('id', { ascending: false }).limit(limit),
+    cloud.database.from('messages').select('*').eq('to_id', me).order('id', { ascending: false }).limit(limit),
+  ]);
+  const rows = [...(sent.error ? [] : sent.data || []), ...(recv.error ? [] : recv.data || [])];
+  const map = new Map();
+  for (const m of rows) {
+    const mine = String(m.from_id) === String(me);
+    const peerId = mine ? String(m.to_id) : String(m.from_id);
+    if (!peerId || peerId === 'null') continue;
+    const cur = map.get(peerId);
+    if (!cur) {
+      map.set(peerId, {
+        peer_id: peerId,
+        peer_name: (mine ? m.to_name : m.from_name) || '匿名同学',
+        last: m.content,
+        last_at: m.created_at,
+        last_id: Number(m.id),
+        last_mine: mine,
+        unread: mine ? 0 : (m.is_read ? 0 : 1),
+      });
+    } else if (!mine && !m.is_read) {
+      cur.unread += 1;
+    }
+  }
+  return [...map.values()].sort((a, b) => b.last_id - a.last_id);
+}
+
+export async function sendMessage(peer, content) {
+  if (!isLoggedIn()) throw new Error('请先登录');
+  const text = String(content || '').trim();
+  if (!text) throw new Error('说点什么再发送吧');
+  if (text.length > 1000) throw new Error('单条私信最多 1000 个字');
+  const peerId = typeof peer === 'object' ? peer.owner_id : peer;
+  const peerName = typeof peer === 'object' ? (peer.username || peer.peer_name || '') : '';
+  if (!peerId) throw new Error('收件人不存在');
+  if (String(peerId) === String(myUid())) throw new Error('不能给自己发私信');
+  const rows = unwrap(
+    await cloud.database.from('messages').insert({
+      from_id: myUid(),
+      from_name: myName() || '匿名同学',
+      to_id: String(peerId),
+      to_name: peerName || null,
+      content: text,
+      is_read: false,
+    }).select()
+  );
+  return rows?.[0] || null;
+}
+
+/** 打开会话时把对方发来的未读消息标记为已读 */
+export async function markThreadRead(peerId) {
+  if (!isLoggedIn() || !peerId) return 0;
+  const me = myUid();
+  const res = await cloud.database
+    .from('messages')
+    .update({ is_read: true })
+    .eq('from_id', peerId)
+    .eq('to_id', me)
+    .eq('is_read', false)
+    .select();
+  if (res.error) return 0;
+  return (res.data || []).length;
+}
+
+export async function countUnread() {
+  if (!isLoggedIn()) return 0;
+  const res = await cloud.database
+    .from('messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('to_id', myUid())
+    .eq('is_read', false);
+  return res.count ?? 0;
+}
+
+/** 搜人发起对话（按昵称模糊匹配，排除自己） */
+export async function searchUsers(keyword, limit = 8) {
+  const kw = String(keyword || '').trim();
+  if (!kw) return [];
+  const res = await cloud.database
+    .from('profiles')
+    .select('owner_id, username, avatar_url, exp, solved')
+    .ilike('username', `%${kw}%`)
+    .limit(limit);
+  if (res.error) return [];
+  return (res.data || []).filter((u) => String(u.owner_id) !== String(myUid()));
 }
 
 /* ================= 全局搜索 ================= */

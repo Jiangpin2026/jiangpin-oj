@@ -20,7 +20,7 @@ export function isLocalMode() {
 /* ---------------- 存储 ---------------- */
 const TABLES = [
   'problems', 'contests', 'profiles', 'solutions', 'submissions', 'checkins',
-  'contest_regs', 'settings', 'problem_sets', 'favorites', 'comments',
+  'contest_regs', 'settings', 'problem_sets', 'favorites', 'comments', 'messages',
 ];
 
 function emptyStore() {
@@ -59,6 +59,14 @@ function loadStore() {
               parsed.seq[name] = parsed.tables[name].reduce((m, r) => Math.max(m, Number(r.id) || 0), 0);
             }
           }
+        }
+        // 私信是本轮新增的表：只在从没写入过时补一份演示对话，之后用户删空也不再塞回来
+        if (!parsed.meta || !parsed.meta.messages_seeded) {
+          if (!Array.isArray(parsed.tables.messages) || parsed.tables.messages.length === 0) {
+            parsed.tables.messages = seedData().messages || [];
+            parsed.seq.messages = parsed.tables.messages.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0);
+          }
+          parsed.meta = { ...(parsed.meta || {}), messages_seeded: true };
         }
         store = parsed;
         saveStore();

@@ -1,5 +1,5 @@
-import { cloud, state, esc, toast, avatarHtml, levelOf, go, isLoggedIn, displayName, isAdmin, localMode } from './core.js';
-import { getSettings } from './data.js';
+import { cloud, state, esc, toast, avatarHtml, avatarUrlOf, levelOf, go, isLoggedIn, displayName, isAdmin, localMode } from './core.js';
+import { getSettings, countUnread } from './data.js';
 
 /* ==================== 弹窗 ==================== */
 export function openModal({ title, subtitle = '', body, wide = false, onMount, onClose }) {
@@ -276,10 +276,14 @@ export function renderUserSlot() {
   const name = displayName(state.session?.user, state.profile);
   const lv = levelOf(state.profile?.exp);
   const admin = isAdmin();
+  const unread = Math.max(0, Number(state.unread) || 0);
   slot.innerHTML = `
     <div class="user-menu">
       <button class="user-chip" id="user-chip">
-        ${avatarHtml(name)}
+        <span class="user-chip__avatar">
+          ${avatarHtml(name, '', avatarUrlOf(state.profile))}
+          ${unread ? '<i class="user-chip__dot"></i>' : ''}
+        </span>
         <span class="user-chip__name">${esc(name)}</span>
         <span class="user-chip__lv">Lv.${lv.level}</span>
         ${admin ? '<span class="user-chip__role">管理员</span>' : ''}
@@ -287,6 +291,7 @@ export function renderUserSlot() {
       <div class="user-dropdown" id="user-dropdown">
         <a class="user-dropdown__item" href="#/user/me">个人主页</a>
         <a class="user-dropdown__item" href="#/submissions?mine=1">我的提交</a>
+        <a class="user-dropdown__item" href="#/messages">私信${unread ? `<span class="dd-badge">${unread > 99 ? '99+' : unread}</span>` : ''}</a>
         <a class="user-dropdown__item" href="#/create">创建题目</a>
         ${admin ? '<div class="user-dropdown__sep"></div><a class="user-dropdown__item user-dropdown__item--admin" href="#/admin">管理后台</a>' : ''}
         ${localMode ? '<div class="user-dropdown__sep"></div><div class="user-dropdown__hint">本地演示模式 · 数据仅存本机</div>' : ''}
@@ -306,9 +311,22 @@ export function renderUserSlot() {
     state.session = null;
     state.profile = null;
     state.solvedIds = null;
+    state.unread = 0;
     toast('已退出登录');
     window.dispatchEvent(new CustomEvent('codevalley:auth'));
   };
+}
+
+/* 未读数刷新：发完私信或读完消息后调用，顶栏红点会立刻更新 */
+export async function refreshUnread() {
+  if (!isLoggedIn()) {
+    state.unread = 0;
+    renderUserSlot();
+    return 0;
+  }
+  state.unread = await countUnread().catch(() => Number(state.unread) || 0);
+  renderUserSlot();
+  return state.unread;
 }
 
 export function mountChrome() {

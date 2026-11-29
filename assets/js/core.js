@@ -24,6 +24,7 @@ export const state = {
   profile: null,       // profiles 行
   solvedIds: null,     // Set<number> 已通过题目
   siteName: 'Jiangpin练习站', // 站点设置里的站点名称
+  unread: 0,           // 未读私信数
   ready: false,
 };
 
@@ -147,7 +148,48 @@ export function initials(name) {
   return /[a-zA-Z]/.test(s[0]) ? s.slice(0, 2).toUpperCase() : s.slice(0, 1);
 }
 
-export function avatarHtml(name, cls = '') {
+/* ---------- 头像 ----------
+ * 头像图片存在 profiles.avatar_url（前端压缩成 192×192 的 JPEG data URL）。
+ * 全站大量地方只拿得到用户名，所以启动时把「用户名 → 头像」索引放进内存，
+ * avatarHtml(name) 就能直接显示照片，拿到整行资料时优先用行上的 avatar_url。 */
+const avatarIndex = { byOwner: new Map(), byName: new Map() };
+
+export function cacheAvatars(rows = []) {
+  for (const r of rows) {
+    if (!r) continue;
+    const url = r.avatar_url || '';
+    const owner = r.owner_id;
+    if (owner) {
+      if (url) avatarIndex.byOwner.set(String(owner), url);
+      else avatarIndex.byOwner.delete(String(owner));
+    }
+    if (r.username) {
+      if (url) avatarIndex.byName.set(String(r.username), url);
+      else avatarIndex.byName.delete(String(r.username));
+    }
+  }
+  if (state.profile) {
+    const url = state.profile.avatar_url || '';
+    if (url) avatarIndex.byName.set(String(state.profile.username), url);
+  }
+}
+
+export function avatarUrlOf(who) {
+  if (!who) return '';
+  if (typeof who === 'object') {
+    if (who.avatar_url) return who.avatar_url;
+    if (who.owner_id && avatarIndex.byOwner.has(String(who.owner_id))) return avatarIndex.byOwner.get(String(who.owner_id));
+    const name = who.username || who.owner_name || who.from_name || who.to_name;
+    return name ? avatarIndex.byName.get(String(name)) || '' : '';
+  }
+  return avatarIndex.byName.get(String(who)) || '';
+}
+
+export function avatarHtml(name, cls = '', url = '') {
+  const src = url || avatarUrlOf(name);
+  if (src) {
+    return `<span class="avatar avatar--img ${cls}"><img src="${esc(src)}" alt="${esc(name || '头像')}" loading="lazy" /></span>`;
+  }
   return `<span class="avatar ${cls}">${esc(initials(name))}</span>`;
 }
 

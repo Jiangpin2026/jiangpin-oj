@@ -1,7 +1,8 @@
-import { esc, num, ratingOf, levelOf, avatarHtml, isLoggedIn, state, toast, timeAgo } from '../core.js';
+import { esc, num, ratingOf, levelOf, avatarHtml, avatarUrlOf, isLoggedIn, state, toast, timeAgo, go } from '../core.js';
 import { cloud } from '../core.js';
 import { getProfileByOwner, myUid, updateProfile } from '../data.js';
-import { openLogin, openModal, loginGate, bindLoginGate } from '../layout.js';
+import { openLogin, openModal, loginGate, bindLoginGate, renderUserSlot } from '../layout.js';
+import { fileToAvatar } from '../image.js';
 import { statusMeta } from '../judge.js';
 
 function dayKey(d) {
@@ -56,7 +57,7 @@ export async function render(root, params) {
   root.innerHTML = `
     <div class="container">
       <div class="card profile-head" style="margin-top:26px">
-        ${avatarHtml(name, 'avatar--lg')}
+        ${avatarHtml(name, 'avatar--lg', avatarUrlOf(profile))}
         <div style="flex:1;min-width:0">
           <h1>${esc(name)} <span class="pill pill--blue">Lv.${lv.level} ${esc(lv.title)}</span></h1>
           <p class="profile-head__bio">${esc(profile.bio || '这个人很懒，还没有写简介。')}</p>
@@ -68,7 +69,11 @@ export async function render(root, params) {
             <div><b>${num(profile.streak)} 天</b><span>连续打卡</span></div>
           </div>
         </div>
-        ${self ? `<button class="btn" id="edit-profile">编辑资料</button>` : ''}
+        <div class="profile-head__actions">
+          ${self
+            ? '<button class="btn" id="edit-profile">编辑资料</button>'
+            : `<button class="btn btn--primary" id="msg-peer">发私信</button>`}
+        </div>
       </div>
 
       <div class="home-grid" style="grid-template-columns:1.5fr 1fr">
@@ -120,32 +125,104 @@ export async function render(root, params) {
       </div>
     </div>`;
 
+  root.querySelector('#msg-peer')?.addEventListener('click', () => {
+    if (!isLoggedIn()) return openLogin();
+    go(`/messages/${encodeURIComponent(uid)}`);
+  });
+
   root.querySelector('#edit-profile')?.addEventListener('click', () => {
+    let pendingAvatar = profile.avatar_url || '';
+    let avatarTouched = false;
+
     openModal({
       title: '编辑个人资料',
       body: `
-        <div class="field"><label>昵称</label><input class="input" id="pf-name" maxlength="20" value="${esc(profile.username || '')}" /></div>
+        <div class="avatar-edit">
+          <div class="avatar-edit__preview" id="pf-avatar-preview" title="点击导入照片">
+            ${avatarHtml(profile.username || name, 'avatar--xl', pendingAvatar)}
+          </div>
+          <div class="avatar-edit__side">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn--sm" type="button" id="pf-avatar-pick">导入照片</button>
+              <button class="btn btn--sm btn--ghost" type="button" id="pf-avatar-clear">恢复默认</button>
+            </div>
+            <p class="avatar-edit__hint">支持 JPG / PNG / WebP，会自动居中裁剪为正方形并压缩后保存，最大 8MB。</p>
+          </div>
+          <input type="file" id="pf-avatar-file" accept="image/*" hidden />
+        </div>
+        <div class="field" style="margin-top:14px"><label>昵称</label><input class="input" id="pf-name" maxlength="20" value="${esc(profile.username || '')}" /></div>
         <div class="field" style="margin-top:12px"><label>简介</label>
           <textarea class="textarea" id="pf-bio" maxlength="120" placeholder="一句话介绍自己">${esc(profile.bio || '')}</textarea></div>
+        <div class="form-msg" id="pf-msg"></div>
         <div style="display:flex;justify-content:flex-end;margin-top:16px">
           <button class="btn btn--primary" id="pf-save">保存</button>
         </div>`,
       onMount(modal, close) {
+        const fileEl = modal.querySelector('#pf-avatar-file');
+        const previewEl = modal.querySelector('#pf-avatar-preview');
+        const msgEl = modal.querySelector('#pf-msg');
+        const nameEl = modal.querySelector('#pf-name');
+        const setMsg = (t, ok = false) => {
+          msgEl.textContent = t || '';
+          msgEl.className = 'form-msg ' + (t ? (ok ? 'form-msg--ok' : 'form-msg--err') : '');
+        };
+        const paint = () => {
+          previewEl.innerHTML = avatarHtml(nameEl.value.trim() || name, 'avatar--xl', pendingAvatar);
+        };
+
+        const handleFile = async (file) => {
+          if (!file) return;
+          setMsg('正在处理图片…', true);
+          try {
+            pendingAvatar = await fileToAvatar(file);
+            avatarTouched = true;
+            paint();
+            setMsg('照片已就绪，点「保存」后生效', true);
+          } catch (e) {
+            setMsg(e.message || '图片处理失败');
+          } finally {
+            fileEl.value = '';
+          }
+        };
+
+        modal.querySelector('#pf-avatar-pick').onclick = () => fileEl.click();
+        previewEl.onclick = () => fileEl.click();
+        fileEl.onchange = () => handleFile(fileEl.files && fileEl.files[0]);
+        previewEl.addEventListener('dragover', (e) => { e.preventDefault(); previewEl.classList.add('is-drop'); });
+        previewEl.addEventListener('dragleave', () => previewEl.classList.remove('is-drop'));
+        previewEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          previewEl.classList.remove('is-drop');
+          handleFile(e.dataTransfer?.files?.[0]);
+        });
+        modal.querySelector('#pf-avatar-clear').onclick = () => {
+          pendingAvatar = '';
+          avatarTouched = true;
+          paint();
+          setMsg('已恢复默认头像，点「保存」后生效', true);
+        };
+        nameEl.addEventListener('input', paint);
+
         modal.querySelector('#pf-save').onclick = async (e) => {
           const btn = e.currentTarget;
-          const username = modal.querySelector('#pf-name').value.trim();
+          const username = nameEl.value.trim();
           const bio = modal.querySelector('#pf-bio').value.trim();
           if (!username) return toast('昵称不能为空', 'err');
           btn.disabled = true;
           btn.textContent = '保存中…';
           try {
-            await updateProfile({ username, bio });
+            const patch = { username, bio };
+            if (avatarTouched) patch.avatar_url = pendingAvatar || null;
+            await updateProfile(patch);
+            if (avatarTouched) renderUserSlot();
             toast('资料已更新', 'ok');
             close();
+            window.dispatchEvent(new CustomEvent('codevalley:profile'));
             render(root, params);
           } catch (err) {
             btn.disabled = false;
             btn.textContent = '保存';
+            setMsg(err.message || '保存失败');
             toast(err.message || '保存失败', 'err');
           }
         };

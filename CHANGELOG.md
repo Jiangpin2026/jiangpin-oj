@@ -1,6 +1,57 @@
 # 变更说明
 
-当前版本 **v1.3.0**（2026-11-29）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+当前版本 **v1.4.0**（2026-11-29）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+
+---
+
+## v1.4.0 · 私信 + 头像
+
+### 新增：一对一私信
+
+- 新页面 `#/messages`：左侧会话列表（头像、最后一条消息、时间、未读数），右侧对话区
+- 顶栏用户菜单新增「私信」入口，带未读角标；有未读时头像右上角显示红点
+- 支持按昵称搜索站内用户，在对方个人主页也有「发私信」按钮，一键开始对话
+- 打开会话自动把对方发来的消息标记为已读；页面每 4 秒增量拉取新消息（只取比当前最大 id 更新的）
+- 输入框 Enter 发送、Shift + Enter 换行，自动增高；发送后会话列表置顶
+- 窄屏（≤860px）切为单栏：列表 → 对话，带返回按钮，输入框固定在视口底部
+
+### 新增：头像（导入照片）
+
+- 个人主页 → 编辑资料 → **导入照片**：本地 Canvas 居中裁剪成正方形、等比压缩到 192×192 JPEG
+  （约 20~40KB），再写入 `profiles.avatar_url`；支持点击、按钮、拖拽三种导入方式
+- 顶栏、个人主页、排行榜、评论区等所有头像位置自动显示照片，没有照片时仍用首字头像
+- 「恢复默认」可一键退回字母头像
+- 启动时一次性把「用户 → 头像」索引读进内存，避免每处渲染都发查询
+
+### 数据库变更
+
+| 表 | 变更 |
+|---|---|
+| `profiles` | 新增 `avatar_url text`（头像 data URL） |
+| `messages` | 新表：`from_id / from_name / to_id / to_name / content / is_read / created_at`，含 `(to_id, is_read, id desc)` 索引与 1~1000 字长度约束 |
+
+`messages` 的 RLS 策略：
+
+- `messages_read`：`from_id = auth.uid() or to_id = auth.uid()` —— **只有收发双方能读**
+- `messages_send`：`from_id = auth.uid()` —— 不能冒用别人身份发信
+- `messages_update`：收发双方可更新（接收方用于标记已读）
+- `messages_delete`：仅发送者本人
+- 管理员不参与，私信内容对后台也不可见
+
+### 本地演示
+
+- 种子数据自带 3 个会话（谷主、陈小谷、苏晩），共 6 条消息，其中 3 条未读，进入即可体验完整收发流程
+- 老版本浏览器里的本地数据会自动补上 `messages` 表，不覆盖已有题目/提交/打卡记录
+
+### 测试
+
+- 新增 `msg-test`：24 项全通过（未读角标、会话列表、搜索用户、发送/持久化、Enter 与 Shift+Enter、
+  空消息拦截、读后清零、头像导入/保存/刷新持久化/恢复默认、他人主页入口、390px 窄屏无溢出）
+- 回归：全站 49 项、窄屏 20 项、退出登录 12 项全部通过
+
+---
+
+## v1.3.0 · 正式站点发布（云端模式）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
 
 ---
 

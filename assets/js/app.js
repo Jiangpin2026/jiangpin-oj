@@ -1,5 +1,5 @@
 import { cloud, state, loadSession, isLoggedIn, localMode } from './core.js';
-import { ensureProfile, getSolvedIds, getSettings } from './data.js';
+import { ensureProfile, getSolvedIds, getSettings, loadAvatarIndex, countUnread } from './data.js';
 import { mountChrome, renderUserSlot, markNav, applySiteName } from './layout.js';
 import * as home from './pages/home.js';
 import * as problems from './pages/problems.js';
@@ -14,6 +14,7 @@ import * as admin from './pages/admin.js';
 import * as training from './pages/training.js';
 import * as search from './pages/search.js';
 import * as submission from './pages/submission.js';
+import * as messages from './pages/messages.js';
 
 const ROUTES = [
   { re: /^\/?$/, page: home, nav: 'home', title: '首页' },
@@ -27,6 +28,8 @@ const ROUTES = [
   { re: /^\/submissions$/, page: submissions, nav: 'submissions', title: '评测记录' },
   { re: /^\/submission\/([^/]+)$/, page: submission, nav: 'submissions', key: 'id', title: '提交详情' },
   { re: /^\/rank$/, page: rank, nav: 'rank', title: '排行榜' },
+  { re: /^\/messages$/, page: messages, nav: '', title: '私信' },
+  { re: /^\/messages\/([^/]+)$/, page: messages, nav: '', key: 'peer', title: '私信' },
   { re: /^\/search$/, page: search, nav: '', title: '搜索' },
   { re: /^\/admin$/, page: admin, nav: '', title: '管理后台' },
   { re: /^\/user\/([^/]+)$/, page: user, nav: 'rank', key: 'owner', title: '个人主页' },
@@ -128,6 +131,9 @@ async function refreshState() {
     state.profile = null;
     state.solvedIds = null;
   }
+  /* 头像索引要在渲染顶栏之前就绪，否则会先闪一下字母头像 */
+  await loadAvatarIndex().catch((e) => console.warn('[Jiangpin] 头像加载失败', e.message));
+  state.unread = isLoggedIn() ? await countUnread().catch(() => 0) : 0;
   renderUserSlot();
 }
 

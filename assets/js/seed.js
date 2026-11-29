@@ -354,6 +354,40 @@ export function seedData() {
     { id: 5, problem_id: 10, owner_id: 'seed_zhaoyiming', owner_name: '赵一鸣', content: '前缀和数组多开一位，就不用特判 l == 1 了，代码短很多。', created_at: at(220) },
   ];
 
+  /* ---------------- 私信（演示对话） ---------------- */
+  const messages = [
+    {
+      id: 1, from_id: 'seed_admin', from_name: '谷主', to_id: 'local-user', to_name: '本地体验',
+      content: '欢迎来到 Jiangpin练习站！想熟悉流程的话，可以先从题单里的「新手村」开始，提交后几十毫秒就能看到评测结果。遇到问题随时私信我。',
+      is_read: false, created_at: at(320),
+    },
+    {
+      id: 2, from_id: 'seed_chenxggu', from_name: '陈小谷', to_id: 'local-user', to_name: '本地体验',
+      content: '看到你也做了 P1 A+B，我第一遍把 long long 写成 int，结果大数据点直接挂掉 😂',
+      is_read: false, created_at: at(180),
+    },
+    {
+      id: 3, from_id: 'local-user', from_name: '本地体验', to_id: 'seed_chenxggu', to_name: '陈小谷',
+      content: '哈哈，这题范围到 1e9，用 int 其实也够。不过养成习惯用 long long 更稳。',
+      is_read: true, created_at: at(172),
+    },
+    {
+      id: 4, from_id: 'seed_chenxggu', from_name: '陈小谷', to_id: 'local-user', to_name: '本地体验',
+      content: '有道理。你打算参加周六的周赛吗？我准备把四道题都过一遍。',
+      is_read: false, created_at: at(120),
+    },
+    {
+      id: 5, from_id: 'seed_suwan', from_name: '苏晩', to_id: 'local-user', to_name: '本地体验',
+      content: '周赛要不要一起？赛后可以互相看看思路，我把 P6 的单调栈写法整理了一份。',
+      is_read: true, created_at: at(70),
+    },
+    {
+      id: 6, from_id: 'local-user', from_name: '本地体验', to_id: 'seed_suwan', to_name: '苏晩',
+      content: '可以啊，开赛前我在私信里喊你。',
+      is_read: true, created_at: at(64),
+    },
+  ];
+
   return {
     problems,
     contests,
@@ -365,6 +399,7 @@ export function seedData() {
     problem_sets: problemSets,
     favorites,
     comments,
+    messages,
     settings: [
       {
         id: 1,
