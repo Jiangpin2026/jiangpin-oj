@@ -1343,3 +1343,70 @@ table.tbl td, .admin-table td { border-bottom-color: rgba(120, 138, 170, .14); }
   .profile-head { flex-wrap: wrap; }
   .profile-head__actions { width: 100%; }
 }
+
+/* ==========================================================================
+   17. 账号安全 / 账密登录
+   ========================================================================== */
+
+/* hidden 属性必须真的隐藏：.field 的 display:flex 会盖掉 UA 的 [hidden]{display:none} */
+[hidden] { display: none !important; }
+
+/* ---- 登录弹窗里的密码行 ---- */
+.pw-row { display: flex; gap: 8px; align-items: center; }
+/* 去掉 Edge/IE 自带的密码小眼睛，避免和右侧「显示」按钮重复 */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear { display: none; }
+.pw-row .input { flex: 1; min-width: 0; }
+.pw-eye {
+  flex: 0 0 auto; height: 40px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: rgba(255, 255, 255, .8);
+  color: var(--text-2); font-size: 12px; font-weight: 650; cursor: pointer; transition: .15s;
+}
+.pw-eye:hover { border-color: #b9cdf7; color: var(--brand); background: #fff; }
+
+.auth-extra { display: flex; justify-content: flex-end; margin-top: 10px; min-height: 18px; }
+.auth-link {
+  border: 0; background: transparent; padding: 0; cursor: pointer;
+  font-size: 12px; color: var(--brand); font-weight: 650;
+}
+.auth-link:hover { text-decoration: underline; }
+.auth-foot { font-size: 11.5px; color: var(--muted); margin: 14px 0 0; line-height: 1.75; }
+.auth-note {
+  font-size: 12px; color: var(--text-2); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+  margin-bottom: 14px; line-height: 1.7;
+}
+
+/* ---- 账号安全页 ---- */
+.sec-card + .sec-card { margin-top: 14px; }
+.sec-card h2 { font-size: 15.5px; margin: 0; font-weight: 750; letter-spacing: -.2px; }
+.sec-head p { margin: 5px 0 16px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+.sec-account { display: flex; align-items: center; gap: 16px; }
+.sec-account__main { flex: 1; min-width: 0; }
+.sec-account__main h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sec-account__meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+.sec-account__meta span { font-size: 12.5px; color: var(--text-2); }
+.sec-account__meta b { font-weight: 600; color: var(--muted); margin-right: 6px; font-size: 11.5px; }
+.sec-hint { margin: 14px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+.sec-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+#pw-forgot.is-nudge {
+  color: var(--brand); border-color: #b9cdf7;
+  background: rgba(47, 111, 237, .07); font-weight: 650;
+}
+
+/* 密码强度条 */
+.pw-meter { display: flex; align-items: center; gap: 5px; margin-top: 7px; }
+.pw-meter i {
+  width: 30px; height: 4px; border-radius: 999px;
+  background: var(--border); transition: background .16s;
+}
+.pw-meter span { font-size: 11px; color: var(--muted); margin-left: 3px; }
+.pw-meter.is-weak i.is-on { background: var(--red); }
+.pw-meter.is-mid i.is-on { background: #f0a13c; }
+.pw-meter.is-strong i.is-on { background: var(--green); }
+
+@media (max-width: 640px) {
+  .sec-account { flex-wrap: wrap; }
+  .sec-account .btn { width: 100%; }
+  .sec-actions .btn { flex: 1 1 auto; }
+}

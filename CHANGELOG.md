@@ -1,6 +1,63 @@
 # 变更说明
 
-当前版本 **v1.4.0**（2026-11-29）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+当前版本 **v1.5.0**（2026-12-12）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+
+---
+
+## v1.5.0 · 账号密码登录 + 修改密码
+
+### 新增：账号密码登录
+
+- 登录弹窗改成三个标签：**账号密码** / 邮箱验证码 / 手机号验证码，默认停在「账号密码」
+- 账号框同时接受邮箱和手机号（自动判断走 `email` 还是 `phone` 登录）
+- 密码框带「显示 / 隐藏」切换；顺手关掉了 Edge 自带的密码小眼睛，避免两个眼睛重复
+- 老用户（以前只用验证码登录过、没设密码）会收到明确提示：
+  **「这个账号还没有设置登录密码」**，并可直接点「忘记密码 / 首次设置密码」去设置
+- 注册时可选设密码：邮箱/手机号验证码发出后，若判定是新账号，会多出「设置登录密码（可选）」，
+  填了就随 `verifyOtp` 一起提交（云端 `signUp` 带 `password`）；留空则和以前一样只用验证码
+
+### 新增：修改密码 / 账号安全页
+
+- 新页面 `#/security`（用户菜单 → 账号安全）：
+  - 账号信息：头像、昵称、等级、账号（邮箱打码显示）、经验
+  - **修改密码**：旧密码 + 新密码 + 确认，带三格强度条
+  - **忘了旧密码 / 首次设密码**：`openResetPassword` 弹窗，邮件验证码 + 新密码，成功后自动登录
+  - 退出登录、换账号登录
+- 修改密码走云端两条路径：
+  - 知道旧密码 → `resetPasswordForOld`（`POST /v1/user/sudo` 拿 sudo_token，再 `PATCH /v1/user/password`）
+  - 不知道旧密码 → `resetPasswordForEmail`（发 `PASSWORD_RESET` 验证码）→ `updateUser({nonce, password})` 写新密码
+- 密码规则：8~64 位且同时含字母和数字，前后端同一条规则（`passwordProblem`）
+
+### 错误提示本地化
+
+云端 auth 返回的是英文错误码，统一由 `friendlyAuthError` 翻译：
+
+| 云端错误 | 页面提示 |
+|---|---|
+| `PASSWORD_NOT_SET`（4029） | 该账号还没有设置登录密码，请改用验证码登录，登录后到「账号安全」里设置 |
+| `INVALID_USERNAME_OR_PASSWORD`（4043） | 账号或密码不正确 |
+| `rate-limited` / 429 | 操作太频繁，请过一会儿再试 |
+| 验证码过期 / 不匹配 | 验证码已过期，请重新获取 / 验证码不正确，请检查后重试 |
+
+### 修复
+
+- **`hidden` 属性失效**：`.field { display: flex }` 会盖掉浏览器默认的 `[hidden] { display: none }`，
+  表现为切到「账号密码」标签后仍露出验证码框和设密码框。已加全局 `[hidden] { display: none !important }`。
+
+### 本地演示
+
+- 演示模式也支持账密登录：密码以 SHA-256 哈希存在浏览器（`codevalley.localpw.v2`），不存明文
+- 演示模式下「获取验证码」会填 `1234`，可用它设置第一个密码，再走一遍账密登录验证
+
+### 测试
+
+- 新增 `test-password`：39 项全通过（默认标签、密码显隐、未设密码引导、验证码设置首个密码、错误密码拦截、
+  旧密码校验、两次不一致、弱密码、改密后用新密码登录、验证码标签回归、未登录守卫、无 JS 报错）
+- 新增 `smoke-all`：22 项全通过（14 条路由渲染、下拉入口、390px / 320px 无横向溢出、全程无 JS 报错）
+
+---
+
+## v1.4.0 · 私信 + 头像
 
 ---
 

@@ -15,6 +15,7 @@ import * as training from './pages/training.js';
 import * as search from './pages/search.js';
 import * as submission from './pages/submission.js';
 import * as messages from './pages/messages.js';
+import * as security from './pages/security.js';
 
 const ROUTES = [
   { re: /^\/?$/, page: home, nav: 'home', title: '首页' },
@@ -30,6 +31,7 @@ const ROUTES = [
   { re: /^\/rank$/, page: rank, nav: 'rank', title: '排行榜' },
   { re: /^\/messages$/, page: messages, nav: '', title: '私信' },
   { re: /^\/messages\/([^/]+)$/, page: messages, nav: '', key: 'peer', title: '私信' },
+  { re: /^\/security$/, page: security, nav: '', title: '账号安全' },
   { re: /^\/search$/, page: search, nav: '', title: '搜索' },
   { re: /^\/admin$/, page: admin, nav: '', title: '管理后台' },
   { re: /^\/user\/([^/]+)$/, page: user, nav: 'rank', key: 'owner', title: '个人主页' },

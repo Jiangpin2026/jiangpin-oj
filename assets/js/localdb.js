@@ -141,6 +141,57 @@ function localDayStr(d = new Date()) {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 }
 
+/* ---------------- 演示模式的密码（只存哈希，不存明文） ----------------
+ * 正式站点由云端 auth 服务校验密码；本地演示没有服务端，就用 localStorage 存一份
+ * 「账号 → 密码哈希」，让账密登录 / 改密码也能完整走一遍。 */
+const PW_KEY = 'codevalley.localpw.v2';
+
+async function pwHash(text) {
+  const s = `jiangpin:${String(text ?? '')}`;
+  try {
+    if (globalThis.crypto?.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+      return 'sha256:' + Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (_) { /* file:// 等没有 subtle 的环境退化为简单哈希 */ }
+  let h = 5381;
+  for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return 'djb2:' + h.toString(16);
+}
+
+function readLocalPw() {
+  try {
+    const raw = localStorage.getItem(PW_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    return v && typeof v.account === 'string' && typeof v.hash === 'string' ? v : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeLocalPw(v) {
+  try {
+    if (v) localStorage.setItem(PW_KEY, JSON.stringify(v));
+    else localStorage.removeItem(PW_KEY);
+  } catch (_) { /* 忽略隐私模式报错 */ }
+}
+
+/* 演示模式只有一个账号：登录成功就把资料名同步成登录账号，避免顶栏还显示旧名字 */
+function localSignIn(account) {
+  const name = String(account).replace(/@.*$/, '').slice(0, 12) || '本地体验';
+  const s = { user: { id: 'local-user', name, email: /@/.test(String(account)) ? String(account) : undefined } };
+  setSession(s);
+  try {
+    const db = loadStore();
+    const row = db.tables.profiles.find((r) => same(r.owner_id, 'local-user'));
+    if (row && row.username !== name) {
+      row.username = name;
+      saveStore();
+    }
+  } catch (_) { /* 资料同步失败不影响登录 */ }
+  return s;
+}
+
 /* ---------------- 比较 / 过滤 ---------------- */
 function same(a, b) {
   if (a === b) return true;
@@ -406,19 +457,66 @@ export function createLocalCloud() {
       const token = String(payload.token || '').trim();
       if (token.length < 4) return { data: null, error: { message: '本地演示模式：验证码随便填 4 位以上即可' } };
       const account = payload.email || payload.phone || '本地体验';
-      const name = String(account).replace(/@.*$/, '').slice(0, 12) || '本地体验';
-      const s = { user: { id: 'local-user', name } };
-      setSession(s);
-      /* 本地演示只有一个账号：改了登录名就同步资料，避免顶栏还显示「本地体验」 */
-      try {
-        const db = loadStore();
-        const row = db.tables.profiles.find((r) => same(r.owner_id, 'local-user'));
-        if (row && row.username !== name) {
-          row.username = name;
-          saveStore();
-        }
-      } catch (_) { /* 资料同步失败不影响登录 */ }
-      return { data: s, error: null };
+      /* 新用户在验证时可以顺手设置登录密码（和云端 verifyOtp 的行为一致） */
+      if (payload.password) {
+        writeLocalPw({ account: String(account), hash: await pwHash(payload.password) });
+      }
+      return { data: localSignIn(account), error: null };
+    },
+    async signInWithPassword(payload = {}) {
+      const account = String(payload.username || payload.email || payload.phone || '').trim();
+      const password = String(payload.password || '');
+      if (!account) return { data: null, error: { message: '请填写邮箱或手机号', kind: 'invalid-request' } };
+      if (!password) return { data: null, error: { message: '请填写登录密码', kind: 'invalid-request' } };
+      const rec = readLocalPw();
+      if (!rec) {
+        return {
+          data: null,
+          error: { message: '该账号还没有设置登录密码，请用验证码登录后到「账号安全」里设置', kind: 'PASSWORD_NOT_SET', error_code: 4029 },
+        };
+      }
+      if (!same(rec.account, account)) {
+        return { data: null, error: { message: '账号或密码不正确', kind: 'invalid-username-or-password', error_code: 4043 } };
+      }
+      if (rec.hash !== (await pwHash(password))) {
+        return { data: null, error: { message: '账号或密码不正确', kind: 'invalid-username-or-password', error_code: 4043 } };
+      }
+      return { data: localSignIn(account), error: null };
+    },
+    /* 知道旧密码时改密码 */
+    async resetPasswordForOld(payload = {}) {
+      if (!currentSession()) return { data: null, error: { message: '登录状态已失效，请重新登录', kind: 'unauthenticated' } };
+      const rec = readLocalPw();
+      if (!rec) {
+        return {
+          data: null,
+          error: { message: '该账号还没有设置登录密码，请改用邮箱验证码设置', kind: 'PASSWORD_NOT_SET', error_code: 4029 },
+        };
+      }
+      if (rec.hash !== (await pwHash(payload.oldPassword))) {
+        return { data: null, error: { message: '旧密码不正确', kind: 'invalid-credential' } };
+      }
+      if (!payload.newPassword) return { data: null, error: { message: '新密码不能为空', kind: 'invalid-request' } };
+      writeLocalPw({ account: rec.account, hash: await pwHash(payload.newPassword) });
+      return { data: currentSession(), error: null };
+    },
+    /* 忘记密码 / 首次设置密码：走邮箱验证码。返回的 updateUser 对应云端 SDK 的同名方法 */
+    async resetPasswordForEmail(email) {
+      const account = String(email || '').trim();
+      if (!/@/.test(account)) return { data: null, error: { message: '请输入正确的邮箱地址', kind: 'invalid-request' } };
+      return {
+        data: {
+          updateUser: async ({ nonce, password } = {}) => {
+            if (String(nonce || '').trim().length < 4) {
+              return { data: null, error: { message: '本地演示模式：验证码随便填 4 位以上即可' } };
+            }
+            if (!password) return { data: null, error: { message: '新密码不能为空', kind: 'invalid-request' } };
+            writeLocalPw({ account, hash: await pwHash(password) });
+            return { data: localSignIn(account), error: null };
+          },
+        },
+        error: null,
+      };
     },
     async signInWithOAuth() {
       return { data: null, error: { message: '本地预览不支持第三方登录，请用邮箱/手机验证码登录' } };
