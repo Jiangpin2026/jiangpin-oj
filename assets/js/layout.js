@@ -330,6 +330,8 @@ export function openLogin() {
           submitBtn.textContent = '登录';
           if (error) {
             setMsg(friendlyAuthError(error, '登录失败，请稍后重试'));
+            /* 没设过密码：把「忘记密码」入口高亮出来，省得用户找不到下一步 */
+            if (isPasswordNotSet(error)) modal.querySelector('#auth-forgot')?.classList.add('is-nudge');
             return;
           }
           close();
