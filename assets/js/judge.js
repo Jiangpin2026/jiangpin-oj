@@ -296,3 +296,117 @@ async function judgePublic(code, list, opts) {
     provider: 'judge0',
   };
 }
+
+/* ============================================================
+ * IDE 运行：把代码跑一遍、拿回真实 stdout，不比对答案、不写提交记录
+ *   const r = await runCode(code, '1 2', { timeLimit: 1000 })
+ *   → { status:'OK'|'CE'|'TLE'|'RE', output, stderr, time, compileError, provider }
+ * ============================================================ */
+export async function runCode(code, input, opts = {}) {
+  const timeLimit = Number(opts.timeLimit) || 1000;
+  const stdin = String(input ?? '');
+
+  if (judgeChannel() === 'local') {
+    try {
+      const out = await runLocal(code, stdin, timeLimit);
+      writeJudgeMode('local');
+      return out;
+    } catch (e) {
+      if (!(e instanceof JudgeUnavailable) || !publicJudge.enabled) throw e;
+      writeJudgeMode('public');
+    }
+  }
+  return await runPublic(code, stdin, timeLimit);
+}
+
+async function runLocal(code, stdin, timeLimit) {
+  let res;
+  try {
+    res = await fetch(JUDGE_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        language: 'cpp',
+        mode: 'run',
+        timeLimit,
+        tests: [{ input: stdin, output: '' }],
+      }),
+    });
+  } catch (_) {
+    throw new JudgeUnavailable('判题服务未启动，无法运行代码。请用 `node server.mjs` 启动本地服务。');
+  }
+
+  if (!res.ok) {
+    if ([404, 405, 501, 502, 503].includes(res.status)) {
+      throw new JudgeUnavailable('当前环境没有判题服务（/api/judge 不可用）。');
+    }
+    const text = await res.text().catch(() => '');
+    throw new Error(`判题服务返回 ${res.status}${text ? '：' + text.slice(0, 120) : ''}`);
+  }
+
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+
+  const first = (data.results || [])[0] || {};
+  return {
+    status: data.status === 'AC' ? 'OK' : data.status,
+    output: first.output ?? '',
+    stderr: first.stderr || '',
+    time: data.time ?? first.time ?? 0,
+    compileError: data.compileError || null,
+    provider: data.provider || 'native',
+  };
+}
+
+/* Judge0 任意一次运行：不传 expected_output，服务端就不会判 WA */
+async function judge0RunOnce(code, stdin, timeLimit, retry = 1) {
+  const body = JSON.stringify({
+    source_code: b64encode(code),
+    language_id: publicJudge.languageId,
+    stdin: b64encode(stdin),
+    cpu_time_limit: Math.max(1, timeLimit / 1000 + 0.5),
+    wall_time_limit: Math.max(3, (timeLimit / 1000) * 4),
+    memory_limit: 256000,
+  });
+  let res;
+  try {
+    res = await fetch(`${publicJudge.judge0}/submissions?base64_encoded=true&wait=true`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+  } catch (_) {
+    throw new Error('连接公共评测机失败，请检查网络后重试');
+  }
+  if (res.status === 429 && retry > 0) {
+    await new Promise((r) => setTimeout(r, 1300));
+    return judge0RunOnce(code, stdin, timeLimit, retry - 1);
+  }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(`公共评测机返回 ${res.status}${t ? '：' + t.slice(0, 80) : ''}（公共评测有频率限制，请稍后再试）`);
+  }
+
+  const d = await res.json();
+  const sid = Number(d.status?.id) || 3;
+  if (sid === 6) {
+    return {
+      status: 'CE', output: '', stderr: '', time: 0,
+      compileError: b64decode(d.compile_output) || '编译失败',
+      provider: 'judge0',
+    };
+  }
+  return {
+    status: sid === 5 ? 'TLE' : sid >= 7 ? 'RE' : 'OK',
+    output: b64decode(d.stdout),
+    stderr: b64decode(d.stderr) || d.message || '',
+    time: Math.round((Number(d.time) || 0) * 1000),
+    compileError: null,
+    provider: 'judge0',
+  };
+}
+
+async function runPublic(code, stdin, timeLimit) {
+  return await judge0RunOnce(code, stdin, timeLimit);
+}

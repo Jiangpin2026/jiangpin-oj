@@ -474,6 +474,24 @@ export async function updateProblemSet(id, patch) {
   return updateRow('problem_sets', id, patch);
 }
 
+/**
+ * 把一道题加进 / 移出题单（读-改-写 problem_ids）。
+ * 官方题单（owner_id 为空）只有管理员能改，云端 RLS 也会拦。
+ * @returns {Promise<{problem_ids:number[]}>} 更新后的题单（至少带回最新 id 列表）
+ */
+export async function setProblemInSet(setId, problemId, on) {
+  const set = await getProblemSet(setId);
+  if (!set) throw new Error('题单不存在或已被删除');
+  const pid = Number(problemId);
+  const ids = Array.isArray(set.problem_ids) ? set.problem_ids.map(Number) : [];
+  const has = ids.includes(pid);
+  if (Boolean(on) === has) return set;
+  const next = on ? [...ids, pid] : ids.filter((x) => x !== pid);
+  const row = await updateProblemSet(setId, { problem_ids: next });
+  return row || { ...set, problem_ids: next };
+}
+
+
 /* ================= 收藏 / 待做 ================= */
 export async function getFavoriteMap() {
   if (!isLoggedIn()) return new Map();

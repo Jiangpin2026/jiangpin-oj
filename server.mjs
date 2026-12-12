@@ -140,18 +140,21 @@ const server = http.createServer(async (req, res) => {
       const code = String(payload.code || '');
       let tests = Array.isArray(payload.tests) ? payload.tests : [];
       const timeLimit = Math.min(Math.max(Number(payload.timeLimit) || 1000, 100), 10000);
+      /* mode=run 是网页 IDE 的「运行」：只跑一遍拿真实输出，不比对期望答案 */
+      const mode = payload.mode === 'run' ? 'run' : 'judge';
 
       if (!code.trim()) return json(res, 400, { error: '代码不能为空' });
-      if (!tests.length) return json(res, 400, { error: '没有测试点' });
+      if (!tests.length && mode !== 'run') return json(res, 400, { error: '没有测试点' });
+      if (!tests.length && mode === 'run') tests = [{ input: '', output: '' }];
       if (code.length > 120_000) return json(res, 413, { error: '代码过长' });
 
       const truncated = tests.length > MAX_TESTS;
       if (truncated) tests = tests.slice(0, MAX_TESTS);
 
       const started = Date.now();
-      const result = await core.judge({ code, tests, timeLimit });
+      const result = await core.judge({ code, tests, timeLimit, mode });
       if (truncated) result.note = `测试点过多，仅评测前 ${MAX_TESTS} 个`;
-      console.log(`[judge] ${result.status} ${result.passed}/${result.total} · ${result.provider} · ${Date.now() - started}ms`);
+      console.log(`[judge${mode === 'run' ? ':run' : ''}] ${result.status} ${result.passed}/${result.total} · ${result.provider} · ${Date.now() - started}ms`);
       return json(res, 200, result);
     } catch (e) {
       return json(res, 500, { error: e.message || '评测失败' });

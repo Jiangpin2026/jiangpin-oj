@@ -155,8 +155,9 @@ export async function createJudgeCore(opts = {}) {
     } catch (_) { /* 不影响评测 */ }
   }
 
-  /* ---------- native ---------- */
-  async function judgeNative({ code, tests, timeLimit }) {
+  /* ---------- native ----------
+   * compare = false 时是「IDE 运行」：只跑一遍、把真实输出带回去，不做答案比对 */
+  async function judgeNative({ code, tests, timeLimit, compare = true }) {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'jp-judge-'));
     const src = path.join(dir, 'main.cpp');
     const exe = path.join(dir, process.platform === 'win32' ? 'main.exe' : 'main');
@@ -166,10 +167,12 @@ export async function createJudgeCore(opts = {}) {
       const built = await (nativeChain = nativeChain.then(compile, compile));
 
       if (built.code !== 0 || built.timedOut) {
+        const detail = lastLines(built.stderr || built.stdout);
+        if (process.env.JUDGE_DEBUG) console.log('[judge:debug] compile failed', JSON.stringify(built).slice(0, 600));
         return {
           status: 'CE', results: [], time: built.time, passed: 0, total: tests.length,
           message: built.timedOut ? '编译超时' : '编译错误',
-          compileError: lastLines(built.stderr || built.stdout),
+          compileError: detail || `编译失败（退出码 ${built.code}）`,
         };
       }
 
@@ -185,18 +188,21 @@ export async function createJudgeCore(opts = {}) {
         const expected = normalizeOutput(t.output);
 
         if (run.timedOut) {
-          results.push({ status: 'TLE', time: ms, output: actual, expected, message: `超过时间限制 ${timeLimit} ms` });
+          results.push({ status: 'TLE', time: ms, output: actual, expected, stderr: lastLines(run.stderr), message: `超过时间限制 ${timeLimit} ms` });
           break;
         }
         if (run.code !== 0) {
-          results.push({ status: 'RE', time: ms, output: actual, expected, message: lastLines(run.stderr) || `进程退出码 ${run.code}` });
+          results.push({
+            status: 'RE', time: ms, output: actual, expected, stderr: lastLines(run.stderr),
+            message: lastLines(run.stderr) || `进程退出码 ${run.code}`, exit: run.code,
+          });
           break;
         }
-        if (actual !== expected) {
+        if (compare && actual !== expected) {
           results.push({ status: 'WA', time: ms, output: actual, expected, message: '输出与期望不一致' });
           break;
         }
-        results.push({ status: 'AC', time: ms, output: actual, expected });
+        results.push({ status: 'AC', time: ms, output: actual, expected, stderr: lastLines(run.stderr), exit: 0 });
       }
       return finish(results, tests.length);
     } finally {
@@ -255,25 +261,25 @@ export async function createJudgeCore(opts = {}) {
     throw lastErr;
   }
 
-  function classifyJudge0(payload, test, timeLimit) {
+  function classifyJudge0(payload, test, timeLimit, compare = true) {
     const expected = normalizeOutput(test.output);
     const actual = normalizeOutput(payload.output);
     const ms = Number(payload.ms) || 0;
     const id = Number(payload.id) || 3;
     if (id === 5) return { status: 'TLE', time: ms, output: actual, expected, message: `超过时间限制 ${timeLimit} ms` };
-    if (id >= 7 && id <= 12) return { status: 'RE', time: ms, output: actual, expected, message: lastLines(payload.stderr) || `运行错误（${id}）` };
+    if (id >= 7 && id <= 12) return { status: 'RE', time: ms, output: actual, expected, stderr: lastLines(payload.stderr), message: lastLines(payload.stderr) || `运行错误（${id}）` };
     if (id === 4) return { status: 'WA', time: ms, output: actual, expected, message: '输出与期望不一致' };
-    if (actual !== expected) return { status: 'WA', time: ms, output: actual, expected, message: '输出与期望不一致' };
-    return { status: 'AC', time: ms, output: actual, expected };
+    if (compare && actual !== expected) return { status: 'WA', time: ms, output: actual, expected, message: '输出与期望不一致' };
+    return { status: 'AC', time: ms, output: actual, expected, stderr: lastLines(payload.stderr) };
   }
 
-  async function judgeJudge0({ code, tests, timeLimit }) {
+  async function judgeJudge0({ code, tests, timeLimit, compare = true }) {
     const results = [];
     for (const t of tests) {
       const key = `j0:${sha(code)}:${sha(t.input)}`;
       const cached = cacheGet(key);
       if (cached) {
-        results.push(classifyJudge0(cached, t, timeLimit));
+        results.push(classifyJudge0(cached, t, timeLimit, compare));
         if (results.at(-1).status !== 'AC') break;
         continue;
       }
@@ -296,7 +302,7 @@ export async function createJudgeCore(opts = {}) {
 
       const payload = { output: normalizeOutput(r.stdout), ms: Math.round((Number(r.time) || 0) * 1000), id, stderr: r.stderr || r.message || '' };
       cacheSet(key, payload);
-      const verdict = classifyJudge0(payload, t, timeLimit);
+      const verdict = classifyJudge0(payload, t, timeLimit, compare);
       results.push(verdict);
       if (verdict.status !== 'AC') break;
     }
@@ -304,7 +310,7 @@ export async function createJudgeCore(opts = {}) {
   }
 
   /* ---------- wandbox ---------- */
-  function classifyWandbox(payload, test, timeLimit) {
+  function classifyWandbox(payload, test, timeLimit, compare = true) {
     const expected = normalizeOutput(test.output);
     const actual = normalizeOutput(payload.output);
     const ms = Number(payload.ms) || 0;
@@ -312,13 +318,13 @@ export async function createJudgeCore(opts = {}) {
       return { status: 'TLE', time: ms, output: actual, expected, message: `超过时间限制 ${timeLimit} ms` };
     }
     if (payload.exit !== '0' || payload.signal) {
-      return { status: 'RE', time: ms, output: actual, expected, message: lastLines(payload.stderr) || `进程退出码 ${payload.exit}` };
+      return { status: 'RE', time: ms, output: actual, expected, stderr: lastLines(payload.stderr), message: lastLines(payload.stderr) || `进程退出码 ${payload.exit}` };
     }
-    if (actual !== expected) return { status: 'WA', time: ms, output: actual, expected, message: '输出与期望不一致' };
-    return { status: 'AC', time: ms, output: actual, expected };
+    if (compare && actual !== expected) return { status: 'WA', time: ms, output: actual, expected, message: '输出与期望不一致' };
+    return { status: 'AC', time: ms, output: actual, expected, stderr: lastLines(payload.stderr) };
   }
 
-  async function judgeWandbox({ code, tests, timeLimit }) {
+  async function judgeWandbox({ code, tests, timeLimit, compare = true }) {
     const results = [];
     let baseline = Infinity;
     for (const t of tests) {
@@ -366,7 +372,7 @@ export async function createJudgeCore(opts = {}) {
         stderr: body.program_error || '',
       };
       cacheSet(key, payload);
-      const verdict = classifyWandbox(payload, t, timeLimit);
+      const verdict = classifyWandbox(payload, t, timeLimit, compare);
       results.push(verdict);
       if (verdict.status !== 'AC') break;
     }
@@ -374,16 +380,26 @@ export async function createJudgeCore(opts = {}) {
   }
 
   /* ---------- 对外 ---------- */
-  async function judge({ code, tests, timeLimit = 1000 }) {
-    const params = { code, tests, timeLimit };
-    if (provider === 'native') return { ...(await judgeNative(params)), provider: 'native' };
-    if (provider === 'judge0') return degrade(await judgeJudge0(params), 'judge0', tests.length);
-    if (provider === 'wandbox') return degrade(await judgeWandbox(params), 'wandbox', tests.length);
+  /**
+   * @param {object} p
+   * @param {string} p.code        C++ 源码
+   * @param {Array}  p.tests       测试点（run 模式可只给 [{input}]）
+   * @param {number} p.timeLimit   毫秒
+   * @param {'judge'|'run'} p.mode  run = IDE 运行，不比对答案，返回真实 stdout
+   */
+  async function judge({ code, tests, timeLimit = 1000, mode = 'judge' }) {
+    const compare = mode !== 'run';
+    const params = { code, tests, timeLimit, compare };
+    const tag = (r) => (compare ? r : { ...r, mode: 'run', compare: false, message: r.status === 'AC' ? '运行完成' : r.message });
+
+    if (provider === 'native') return { ...tag(await judgeNative(params)), provider: 'native' };
+    if (provider === 'judge0') return tag(degrade(await judgeJudge0(params), 'judge0', tests.length));
+    if (provider === 'wandbox') return tag(degrade(await judgeWandbox(params), 'wandbox', tests.length));
 
     const r1 = await judgeJudge0(params);
-    if (!r1.fallback) return { ...r1, provider: 'judge0' };
+    if (!r1.fallback) return { ...tag(r1), provider: 'judge0' };
     const r2 = await judgeWandbox(params);
-    if (r2.status) return { ...r2, provider: 'wandbox' };
+    if (r2.status) return { ...tag(r2), provider: 'wandbox' };
     return {
       status: 'CE', results: [], time: 0, passed: 0, total: tests.length,
       message: '判题机暂时不可用，请稍后重试',

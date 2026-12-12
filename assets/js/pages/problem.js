@@ -1,16 +1,17 @@
 import {
   esc, num, diffHtml, diffInfo, timeAgo, fmtDate, isLoggedIn, state, isAdmin,
-  displayName, toast, avatarHtml,
+  displayName, toast, avatarHtml, go,
 } from '../core.js';
 import {
   getProblem, createSubmission, updateSubmission, listSubmissions,
   listSolutions, createSolution, submissionStats, getSolvedIds,
   updateProfile, ensureProfile, myName, myUid, getSettings, myBestScore,
   getFavoriteMap, toggleFavorite, listComments, createComment, deleteComment,
+  listProblemSets, setProblemInSet, createProblemSet,
 } from '../data.js';
 import { openLogin, openModal } from '../layout.js';
 import { renderMarkdown } from '../markdown.js';
-import { judge, judgeChannel, LANGUAGE, CODE_TEMPLATE, statusMeta, JudgeUnavailable } from '../judge.js';
+import { judge, runCode, judgeChannel, LANGUAGE, CODE_TEMPLATE, statusMeta, JudgeUnavailable } from '../judge.js';
 
 export async function render(root, params) {
   const id = num(params.get('id') || params.id, 0);
@@ -80,6 +81,7 @@ export async function render(root, params) {
               <button class="chip ${favMap.get(Number(id)) === 'star' ? 'is-active' : ''}" id="btn-star">
                 ${favMap.get(Number(id)) === 'star' ? '★ 已收藏' : '☆ 收藏'}
               </button>
+              <button class="chip" id="btn-set" title="把这道题收进训练题单">＋ 加入题单</button>
             </div>
           </div>
 
@@ -102,7 +104,12 @@ export async function render(root, params) {
               ${samples.length ? `<h2>样例</h2>${samples.map((s, i) => `
                 <div class="sample">
                   <div class="sample__box">
-                    <div class="sample__head"><span>输入 #${i + 1}</span><button class="sample__copy" data-copy="${i}-in">复制</button></div>
+                    <div class="sample__head"><span>输入 #${i + 1}</span>
+                      <span class="sample__tools">
+                        <button class="sample__copy" data-run="${i}" title="在 IDE 里用这组样例运行代码">▶ 运行</button>
+                        <button class="sample__copy" data-copy="${i}-in">复制</button>
+                      </span>
+                    </div>
                     <pre>${esc(s.input)}</pre>
                   </div>
                   <div class="sample__box">
@@ -141,8 +148,33 @@ export async function render(root, params) {
               <textarea class="editor__code" id="code" spellcheck="false" placeholder="在此粘贴或输入代码…"></textarea>
             </div>
             <div class="editor__foot">
-              <span style="font-size:11.5px;color:var(--muted)">${tests.length} 个测试点 · 限时 ${num(problem.time_limit, 1000)} ms</span>
-              <button class="btn btn--primary btn--sm" id="btn-submit">提交评测</button>
+              <span class="editor__foot-meta">${tests.length} 个测试点<span class="editor__foot-limit"> · 限时 ${num(problem.time_limit, 1000)} ms</span></span>
+              <span style="display:flex;gap:8px">
+                <button class="btn btn--sm" id="btn-run">▶ 运行</button>
+                <button class="btn btn--primary btn--sm" id="btn-submit">提交评测</button>
+              </span>
+            </div>
+          </div>
+
+          <div class="ide" id="ide-panel" hidden>
+            <div class="ide__head">
+              <b>IDE 调试</b>
+              <button class="ide__close" id="ide-close" title="收起">收起</button>
+            </div>
+            <div class="ide__tabs" id="ide-tabs">
+              ${samples.map((_s, i) => `<button class="ide__tab ${i === 0 ? 'is-active' : ''}" data-sample="${i}">样例 ${i + 1}</button>`).join('')}
+              <button class="ide__tab ${samples.length ? '' : 'is-active'}" data-sample="custom">自定义</button>
+            </div>
+            <div class="ide__field">
+              <label>标准输入 <i>可直接改，不写进提交记录</i></label>
+              <textarea class="ide__stdin" id="ide-input" spellcheck="false" placeholder="程序的标准输入，留空表示无输入"></textarea>
+            </div>
+            <div class="ide__row">
+              <span class="ide__status" id="ide-status">运行只做本地调试，不计入提交记录</span>
+              <button class="btn btn--primary btn--sm" id="ide-run">运行</button>
+            </div>
+            <div class="ide__out" id="ide-out">
+              <div class="ide__empty">点「运行」查看程序输出</div>
             </div>
           </div>
           ${judgeChannel() === 'public'
@@ -209,6 +241,98 @@ export async function render(root, params) {
   } catch (_) { /* 忽略隐私模式报错 */ }
   syncGutter();
 
+  /* ---------- IDE 调试（运行样例 / 自定义输入） ---------- */
+  const idePanel = root.querySelector('#ide-panel');
+  const ideInput = root.querySelector('#ide-input');
+  const ideOut = root.querySelector('#ide-out');
+  const ideStatus = root.querySelector('#ide-status');
+  const ideRunBtn = root.querySelector('#ide-run');
+  const ideTabs = root.querySelectorAll('#ide-tabs .ide__tab');
+  let ideSample = samples.length ? 0 : 'custom';
+  let ideRunning = false;
+
+  /* 与判题机同一套归一化：忽略行尾空格与末尾空行 */
+  const normOut = (t) => String(t ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .replace(/\n+$/, '');
+
+  if (samples.length) ideInput.value = samples[0].input || '';
+
+  function selectSample(key, force = true) {
+    ideSample = key;
+    ideTabs.forEach((t) => t.classList.toggle('is-active', String(t.dataset.sample) === String(key)));
+    const smp = key === 'custom' ? null : samples[Number(key)];
+    if (smp && (force || !ideInput.value.trim())) ideInput.value = smp.input || '';
+  }
+
+  function openIde(key) {
+    idePanel.hidden = false;
+    if (key !== undefined && key !== null) selectSample(key, true);
+    else if (!ideInput.value.trim() && samples.length) selectSample(ideSample, true);
+  }
+
+  function renderIdeOut(r) {
+    if (r.compileError) {
+      ideStatus.textContent = '编译错误 · 看下面的编译器输出';
+      ideStatus.className = 'ide__status is-bad';
+      ideOut.innerHTML = `<pre class="ide__pre is-err">${esc(r.compileError)}</pre>`;
+      return;
+    }
+    const meta = { OK: ['运行完成', 'is-ok'], TLE: ['运行超时', 'is-warn'], RE: ['运行错误', 'is-bad'] };
+    const [label, cls] = meta[r.status] || ['运行完成', 'is-ok'];
+    let cmp = '';
+    const smp = ideSample === 'custom' ? null : samples[Number(ideSample)];
+    if (smp) {
+      const same = normOut(smp.output) === normOut(r.output);
+      cmp = same
+        ? '<span class="ide__cmp is-ok">✓ 与样例输出一致</span>'
+        : '<span class="ide__cmp is-bad">✗ 与样例输出不一致</span>';
+    }
+    ideStatus.className = `ide__status ${cls}`;
+    ideStatus.innerHTML = `${label} · ${num(r.time, 0)} ms${r.provider === 'judge0' ? ' · 公共评测机' : ''}${cmp}`;
+    ideOut.innerHTML = `
+      <pre class="ide__pre${r.output ? '' : ' is-empty'}">${r.output ? esc(r.output) : '（无输出）'}</pre>
+      ${r.stderr ? `<div class="ide__stderr"><b>stderr</b><pre class="ide__pre is-err">${esc(r.stderr)}</pre></div>` : ''}`;
+  }
+
+  async function runIde() {
+    if (ideRunning) return;
+    const code = codeEl.value;
+    if (!code.trim()) { toast('先写点代码再运行', 'err'); codeEl.focus(); return; }
+    ideRunning = true;
+    ideRunBtn.disabled = true;
+    ideRunBtn.innerHTML = '<span class="spinner"></span> 运行中';
+    ideStatus.textContent = '正在编译运行…';
+    ideStatus.className = 'ide__status';
+    ideOut.innerHTML = '<div class="ide__empty"><span class="spinner"></span> 正在编译运行…</div>';
+    try {
+      const r = await runCode(code, ideInput.value, { timeLimit: num(problem.time_limit, 1000) });
+      renderIdeOut(r);
+    } catch (e) {
+      ideStatus.textContent = '运行失败';
+      ideStatus.className = 'ide__status is-bad';
+      ideOut.innerHTML = `<pre class="ide__pre is-err">${esc(e.message || '请稍后重试')}</pre>`;
+    } finally {
+      ideRunning = false;
+      ideRunBtn.disabled = false;
+      ideRunBtn.textContent = '运行';
+    }
+  }
+
+  root.querySelector('#btn-run').onclick = () => { openIde(); runIde(); };
+  root.querySelector('#ide-close').onclick = () => { idePanel.hidden = true; };
+  ideRunBtn.onclick = () => runIde();
+  ideTabs.forEach((t) => { t.onclick = () => selectSample(t.dataset.sample); });
+  ideInput.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); runIde(); }
+  });
+  root.querySelectorAll('[data-run]').forEach((btn) => {
+    btn.onclick = () => { openIde(btn.dataset.run); runIde(); };
+  });
+
   /* ---------- Tab 切换 ---------- */
   const panes = {
     statement: root.querySelector('#pane-statement'),
@@ -260,6 +384,98 @@ export async function render(root, params) {
 
   todoBtn.onclick = () => applyFav('todo', todoBtn, '✓ 已在待做', '加入待做');
   starBtn.onclick = () => applyFav('star', starBtn, '★ 已收藏', '☆ 收藏');
+
+  /* ---------- 加入题单 ---------- */
+  root.querySelector('#btn-set').onclick = () => {
+    if (!isLoggedIn()) { toast('登录后才能加入题单'); openLogin(); return; }
+    openSetPicker();
+  };
+
+  async function openSetPicker() {
+    let sets = [];
+    let loadErr = '';
+    try { sets = await listProblemSets(); } catch (e) { loadErr = e.message || '题单加载失败'; }
+    const my = String(myUid() || '');
+
+    openModal({
+      title: '加入题单',
+      subtitle: `P${problem.id} ${problem.title}`,
+      body: `
+        ${loadErr ? `<p class="form-msg is-err" style="color:#b32b30;font-size:12px;margin:0 0 10px">${esc(loadErr)}</p>` : ''}
+        <p class="set-pick__hint">点一下即加入，再点一下移出；官方题单只有管理员能改。</p>
+        <div class="set-pick" id="set-list">
+          ${sets.length ? sets.map((set) => {
+            const ids = (Array.isArray(set.problem_ids) ? set.problem_ids : []).map(Number);
+            const has = ids.includes(Number(id));
+            const official = !set.owner_id;
+            const mine = !official && String(set.owner_id) === my;
+            const locked = official && !isAdmin();
+            return `<button type="button" class="set-pick__row ${has ? 'is-on' : ''}" data-set="${set.id}" data-locked="${locked ? 1 : 0}">
+              <span class="set-pick__check">${has ? '✓' : ''}</span>
+              <span class="set-pick__main">
+                <b>${esc(set.title)}</b>
+                <i><span class="set-pick__count">${ids.length}</span> 题 · ${official ? '官方题单' : mine ? '我的题单' : esc(set.owner_name || '他人题单')}${locked ? ' · 仅管理员可改' : ''}</i>
+              </span>
+            </button>`;
+          }).join('') : `<div class="empty" style="padding:16px 0">还没有题单，在下面新建一个</div>`}
+        </div>
+        <div class="set-new">
+          <input class="input" id="set-new-title" maxlength="40" placeholder="新建题单，例如：我的 DP 练习" />
+          <button class="btn btn--primary btn--sm" id="set-new-btn">新建并加入</button>
+        </div>`,
+      onMount(modal, close) {
+        modal.querySelectorAll('.set-pick__row').forEach((row) => {
+          row.onclick = async () => {
+            if (row.dataset.locked === '1') {
+              toast('官方题单只有管理员能修改，可以在下面新建一个自己的题单');
+              return;
+            }
+            if (row.dataset.busy) return;
+            const setId = Number(row.dataset.set);
+            const on = !row.classList.contains('is-on');
+            row.dataset.busy = '1';
+            row.classList.add('is-busy');
+            try {
+              const updated = await setProblemInSet(setId, id, on);
+              row.classList.toggle('is-on', on);
+              row.querySelector('.set-pick__check').textContent = on ? '✓' : '';
+              const countEl = row.querySelector('.set-pick__count');
+              if (countEl && Array.isArray(updated.problem_ids)) countEl.textContent = String(updated.problem_ids.length);
+              toast(on ? '已加入题单' : '已移出题单', 'ok');
+            } catch (e) {
+              toast(e.message || '操作失败，请稍后重试', 'err');
+            } finally {
+              delete row.dataset.busy;
+              row.classList.remove('is-busy');
+            }
+          };
+        });
+
+        modal.querySelector('#set-new-btn').onclick = async (e) => {
+          const btn = e.currentTarget;
+          const title = modal.querySelector('#set-new-title').value.trim();
+          if (!title) { toast('先给题单起个名字', 'err'); modal.querySelector('#set-new-title').focus(); return; }
+          btn.disabled = true;
+          btn.textContent = '创建中…';
+          try {
+            const set = await createProblemSet({
+              title,
+              description: '',
+              level: num(problem.difficulty, 1),
+              problem_ids: [Number(id)],
+            });
+            toast(`已新建题单「${title}」并加入本题`, 'ok');
+            close();
+            if (set?.id) setTimeout(() => go(`/training/${set.id}`), 400);
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = '新建并加入';
+            toast(err.message || '新建失败', 'err');
+          }
+        };
+      },
+    });
+  }
 
   /* ---------- 讨论区 ---------- */
   async function paintDiscuss() {

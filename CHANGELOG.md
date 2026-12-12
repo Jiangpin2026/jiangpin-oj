@@ -1,6 +1,52 @@
 # 变更说明
 
-当前版本 **v1.6.0**（2026-12-12）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+当前版本 **v1.7.0**（2026-12-12）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+
+---
+
+## v1.7.0 · 在线 IDE + 加入题单
+
+### 新增：在线 IDE（直接在网页上跑样例）
+
+- 提交面板新增「▶ 运行」；题面每个样例卡片也加了「▶ 运行」，一键把这组样例灌进 IDE 并跑起来
+- IDE 面板包含：样例 1 / 样例 2 / 自定义 三个输入源、可直接编辑的标准输入、运行按钮、输出区
+- 输出是**真实的 stdout**，同时显示耗时、退出码、stderr、编译错误原文
+- 用样例运行时自动比对输出，给出「✓ 与样例输出一致 / ✗ 与样例输出不一致」
+- `Ctrl + Enter` 直接运行；**运行不计入提交记录、不加经验、不影响题解解锁**
+- 后端新增运行模式：`POST /api/judge { mode: "run" }` —— 只编译执行、不比对期望输出；
+  `judge-service/core.mjs` 的 native / Judge0 / Wandbox 三条通道都支持
+- 纯静态托管（GitHub Pages）下自动退回 Judge0 公共评测机运行
+
+### 新增：题目加入题单
+
+- 题目页右上角「＋ 加入题单」，弹窗列出题单（勾选态 = 本题已在其中），点一下加入、再点一下移出
+- 行内显示「N 题 · 官方题单 / 我的题单 / 他人题单」，题数随操作实时更新
+- 弹窗底部可现场「新建并加入」自己的题单，创建完直接跳到题单详情
+- 官方题单（无 owner）只有管理员能改，普通用户点击会被明确拦下
+
+### 数据库变更
+
+| 变更 | 说明 |
+|---|---|
+| `problem_sets` SELECT 策略 | `owner_id is null or owner_id = auth.uid() or is_admin()` —— 只返回官方题单和自己的题单 |
+| `problem_sets` INSERT 策略 | 登录用户可新建，且 `owner_id` 必须是自己（管理员不受限） |
+| `problem_sets` UPDATE 策略 | 仅 `owner_id = auth.uid()`（管理员另有 `problem_sets_admin`） |
+| `problem_sets` DELETE 策略 | 仅本人或管理员 |
+
+### 顺带修复
+
+- 窄屏提交面板里「4 个测试点 · 限时 1000 ms」被按钮挤成两行：底部改为可换行布局，
+  ≤460px 时省略「限时」这段次要信息，保证「运行 / 提交评测」始终单行
+
+### 测试
+
+- 新增 `test-ide-set`：36 项全通过（面板展开、样例自动填入、正确/错误答案比对、编译错误、自定义输入、
+  样例卡片运行、加入/移出题单落库、新建题单跳转、普通用户不能改官方题单、390px 无溢出、无 JS 报错）
+- 回归：`smoke-all` 22/22、`test-solution-gate` 27/27
+
+---
+
+## v1.6.0 · 题解按得分解锁｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
 
 ---
 
