@@ -292,7 +292,7 @@ export async function render(root, params) {
         : '<span class="ide__cmp is-bad">✗ 与样例输出不一致</span>';
     }
     ideStatus.className = `ide__status ${cls}`;
-    ideStatus.innerHTML = `${label} · ${num(r.time, 0)} ms${r.provider === 'judge0' ? ' · 公共评测机' : ''}${cmp}`;
+    ideStatus.innerHTML = `${label} · ${num(r.time, 0)} ms${r.provider === 'judge0' ? ' · 公共评测机' : ''}${cmp ? ' ' + cmp : ''}`;
     ideOut.innerHTML = `
       <pre class="ide__pre${r.output ? '' : ' is-empty'}">${r.output ? esc(r.output) : '（无输出）'}</pre>
       ${r.stderr ? `<div class="ide__stderr"><b>stderr</b><pre class="ide__pre is-err">${esc(r.stderr)}</pre></div>` : ''}`;
