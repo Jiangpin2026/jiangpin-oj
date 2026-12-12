@@ -1,11 +1,11 @@
 import {
-  esc, num, diffHtml, diffInfo, timeAgo, fmtDate, isLoggedIn, state,
+  esc, num, diffHtml, diffInfo, timeAgo, fmtDate, isLoggedIn, state, isAdmin,
   displayName, toast, avatarHtml,
 } from '../core.js';
 import {
   getProblem, createSubmission, updateSubmission, listSubmissions,
   listSolutions, createSolution, submissionStats, getSolvedIds,
-  updateProfile, ensureProfile, myName,
+  updateProfile, ensureProfile, myName, myUid, getSettings, myBestScore,
   getFavoriteMap, toggleFavorite, listComments, createComment, deleteComment,
 } from '../data.js';
 import { openLogin, openModal } from '../layout.js';
@@ -29,16 +29,29 @@ export async function render(root, params) {
   const contestId = num(params.get('contest'), 0) || null;
   const tests = Array.isArray(problem.tests) ? problem.tests : [];
   const samples = tests.filter((t) => t.sample !== false).slice(0, 2);
-  const [statsMap, solutions, favMap, comments] = await Promise.all([
+  const [statsMap, solutions, favMap, comments, settings, myBest] = await Promise.all([
     submissionStats().catch(() => new Map()),
     listSolutions(id).catch(() => []),
     getFavoriteMap().catch(() => new Map()),
     listComments(id).catch(() => []),
+    getSettings().catch(() => null),
+    myBestScore(id).catch(() => 0),
   ]);
   const stat = statsMap.get(id) || { total: 0, ac: 0 };
   const rate = stat.total ? Math.round((stat.ac / stat.total) * 100) : 0;
   const solved = isLoggedIn() ? await getSolvedIds() : new Set();
   const passed = solved.has(Number(id));
+
+  /* 题解解锁门槛：本题提交得分 ≥ settings.solution_unlock_score 才能看别人的题解。
+   * 自己写过题解、管理员、或站点把门槛设成 0 时不受限制。
+   * 云端还有 RLS 兜底（can_view_solution），前端这层只负责提示进度。 */
+  const unlockScore = Math.max(0, num(settings?.solution_unlock_score, 60));
+  const wroteOwn = isLoggedIn() && solutions.some((s) => String(s.owner_id) === String(myUid()));
+  const gate = {
+    score: unlockScore,
+    best: num(myBest, 0),
+    unlocked: unlockScore <= 0 || isAdmin() || wroteOwn || (isLoggedIn() && num(myBest, 0) >= unlockScore),
+  };
 
   root.innerHTML = `
   <div class="container">
@@ -72,7 +85,9 @@ export async function render(root, params) {
 
           <div class="tabs" id="prob-tabs">
             <button class="tab is-active" data-tab="statement">题目描述</button>
-            <button class="tab" data-tab="solutions">题解 <span style="color:var(--muted)">${solutions.length}</span></button>
+            <button class="tab" data-tab="solutions">${gate.unlocked
+              ? `题解 <span style="color:var(--muted)">${solutions.length}</span>`
+              : '题解 <span class="tab__lock" title="提交得分达到 ' + gate.score + ' 分解锁">🔒</span>'}</button>
             <button class="tab" data-tab="records">提交记录</button>
             <button class="tab" data-tab="discuss">讨论 <span style="color:var(--muted)">${comments.length}</span></button>
           </div>
@@ -305,11 +320,69 @@ export async function render(root, params) {
     });
   }
 
+  /* 锁定提示：显示门槛、当前最高分与进度条 */
+  function solutionsLockHtml() {
+    const total = Math.max(1, gate.score);
+    const pct = Math.min(100, Math.round((gate.best / total) * 100));
+    const need = Math.max(0, gate.score - gate.best);
+    const logged = isLoggedIn();
+    return `
+      <div class="sol-lock">
+        <div class="sol-lock__icon">🔒</div>
+        <h3 class="sol-lock__title">${logged ? '题解还没解锁' : '登录并提交后可见题解'}</h3>
+        <p class="sol-lock__desc">
+          本题提交得分达到 <b>${gate.score}</b> 分后，才能查看别人写的题解${logged ? '' : '。先登录，把代码交上去试试'}。
+        </p>
+        ${logged ? `
+          <div class="sol-lock__bar"><i style="width:${pct}%"></i></div>
+          <div class="sol-lock__meta">
+            <span>你当前最高 <b>${gate.best}</b> 分</span>
+            <span>${need > 0 ? `还差 ${need} 分解锁` : '已达标'}</span>
+          </div>` : ''}
+        <div class="sol-lock__actions">
+          ${logged
+            ? '<button class="btn btn--primary" id="sol-go">去提交代码</button>'
+            : '<button class="btn btn--primary" id="sol-login">登录后提交</button>'}
+          ${logged ? `<a class="btn btn--ghost" href="#/submissions?mine=1&problem=${id}">我的提交记录</a>` : ''}
+        </div>
+        <p class="sol-lock__note">没解锁时仍能看到自己写过的题解；管理员不受限制。</p>
+      </div>`;
+  }
+
+  function bindLockActions(pane) {
+    pane.querySelector('#sol-go')?.addEventListener('click', () => {
+      root.querySelector('.submit-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => root.querySelector('#code')?.focus(), 350);
+    });
+    pane.querySelector('#sol-login')?.addEventListener('click', () => openLogin());
+  }
+
+  /* 解锁后把标签上的锁换回篇数，并重画（如果在看题解页） */
+  function refreshSolutionsTab() {
+    const tab = root.querySelector('#prob-tabs .tab[data-tab="solutions"]');
+    if (!tab) return;
+    tab.innerHTML = gate.unlocked
+      ? `题解 <span style="color:var(--muted)">${solutions.length}</span>`
+      : `题解 <span class="tab__lock" title="提交得分达到 ${gate.score} 分解锁">🔒</span>`;
+  }
+
   async function paintSolutions() {
     const pane = panes.solutions;
+    if (!gate.unlocked) {
+      pane.innerHTML = solutionsLockHtml();
+      bindLockActions(pane);
+      return;
+    }
     pane.innerHTML = `<div style="padding:26px;text-align:center"><span class="spinner"></span></div>`;
     const list = await listSolutions(id).catch(() => []);
+    if (!gate.unlocked) {
+      pane.innerHTML = solutionsLockHtml();
+      bindLockActions(pane);
+      return;
+    }
     pane.innerHTML = `
+      ${isAdmin() && gate.score > 0 && gate.best < gate.score ? `
+        <div class="sol-admin-note">你是管理员，可以看到全部题解；普通用户需要本题得分 ≥ <b>${gate.score}</b> 分。</div>` : ''}
       <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0 14px">
         <div style="font-size:13px;color:var(--muted)">共 ${list.length} 篇题解</div>
         <button class="btn btn--sm" id="btn-new-solution">写题解</button>
@@ -500,6 +573,15 @@ export async function render(root, params) {
       }
 
       renderResult(result);
+
+      /* 得分够了就地解锁题解，不用刷新页面 */
+      gate.best = Math.max(gate.best, num(result.score, 0));
+      if (!gate.unlocked && gate.score > 0 && gate.best >= gate.score) {
+        gate.unlocked = true;
+        refreshSolutionsTab();
+        if (loaded.solutions) await paintSolutions();
+        toast(`得分 ${gate.best}，已解锁本题题解`, 'ok');
+      }
 
       // 更新个人统计
       try {

@@ -1,6 +1,53 @@
 # 变更说明
 
-当前版本 **v1.5.0**（2026-12-12）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+当前版本 **v1.6.0**（2026-12-12）｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
+
+---
+
+## v1.6.0 · 题解按得分解锁
+
+### 规则
+
+- 题目页的「题解」不再对所有人开放：**本题提交得分 ≥ 门槛**才能看别人的题解
+- 门槛是站点级设置，默认 **60 分**，管理员可在「后台 → 站点设置 → 题解解锁分数」改（0~100，0 = 不限制）
+- 不受限制的：管理员、本题写过题解的人
+
+### 界面
+
+- 未达标时「题解」标签显示 🔒，点开是锁定面板：
+  - 说明门槛分数
+  - 进度条 + 「你当前最高 X 分 / 还差 Y 分解锁」
+  - 「去提交代码」按钮（直接滚到提交区并聚焦编辑器）+「我的提交记录」
+- 未登录时显示「登录并提交后可见题解」，只给登录按钮，不显示进度条
+- 提交后当场判断：分数够了立刻解锁标签、重画题解列表并 toast 提示，不用刷新
+- 管理员点进题解会看到一条提示「你是管理员，可以看到全部题解；普通用户需要本题得分 ≥ N 分」
+
+### 数据库变更
+
+| 变更 | 说明 |
+|---|---|
+| `settings.solution_unlock_score` | 新增 `integer not null default 60` |
+| `solution_unlock_score()` | 新增函数，SECURITY DEFINER，读站点设置并夹到 ≥0 |
+| `can_view_solution(bigint)` | 新增函数，判断当前用户在该题的最高分是否达标（管理员恒 true，未登录恒 false） |
+| `solutions_read` 策略 | 由 `true` 改为 `owner_id = auth.uid()::text or can_view_solution(problem_id)` |
+
+线上实测（匿名）：`settings.solution_unlock_score = 60`；`solutions` 查询返回 `[]`；
+`rpc/can_view_solution{p_problem_id:1}` 返回 `false`。**绕开前端直接调接口也拿不到题解内容。**
+
+### 顺带修复
+
+- 题目页标签栏在窄屏会把「题目描述」拆成两行：`.tabs` 改为横向滚动、`.tab` 加 `white-space: nowrap`
+
+### 测试
+
+- 新增 `test-solution-gate`：27 项全通过（管理员说明条、普通用户锁定、进度条 0%/67%、还差 N 分、
+  40 分仍锁定、70 分解锁可见题解、写题解按钮出现、未登录登录引导、门槛 0 全放开、
+  后台改门槛落库）
+- 回归：`smoke-all` 22/22
+
+---
+
+## v1.5.0 · 账号密码登录 + 修改密码｜正式站点 <https://codevalley.app.workbuddy.host/?sharecode=CWNZH5KYAU>｜仓库 <https://github.com/Jiangpin2026/jiangpin-oj>｜静态演示 <https://jiangpin2026.github.io/jiangpin-oj/>
 
 ---
 

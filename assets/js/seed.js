@@ -406,6 +406,7 @@ export function seedData() {
         announcement: 'Jiangpin 月赛 #1 正在进行中，欢迎参加。新同学建议先做「新手村欢迎赛」熟悉流程。',
         site_name: 'Jiangpin练习站',
         allow_register: true,
+        solution_unlock_score: 60,
         updated_at: at(120),
       },
     ],

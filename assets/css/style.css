@@ -370,8 +370,13 @@ table.tbl tbody tr:last-child td { border-bottom: 0; }
 .problem-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
 .problem-meta__item { display: inline-flex; align-items: center; gap: 5px; }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 18px 0 18px; }
+.tabs {
+  display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 18px 0 18px;
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.tabs::-webkit-scrollbar { display: none; }
 .tab {
+  flex: 0 0 auto; white-space: nowrap;
   padding: 9px 14px; border: 0; background: transparent; color: var(--text-2);
   font-size: 13.5px; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: .15s;
 }
@@ -1414,3 +1419,43 @@ input[type="password"]::-ms-clear { display: none; }
   .sec-account .btn { width: 100%; }
   .sec-actions .btn { flex: 1 1 auto; }
 }
+
+/* ==========================================================================
+   18. 题解解锁门槛
+   ========================================================================== */
+.tab__lock { font-size: 11px; opacity: .75; }
+
+.sol-lock {
+  border-radius: 14px; padding: 30px 24px; text-align: center;
+  background: linear-gradient(160deg, rgba(47, 111, 237, .06), rgba(124, 92, 255, .05));
+  border: 1px dashed #c8d6f5;
+}
+.sol-lock__icon {
+  width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 21px;
+  background: #fff; border: 1px solid var(--border); box-shadow: 0 6px 16px rgba(31, 45, 80, .07);
+}
+.sol-lock__title { margin: 0 0 6px; font-size: 15px; font-weight: 750; }
+.sol-lock__desc { margin: 0 auto; max-width: 420px; font-size: 12.5px; color: var(--text-2); line-height: 1.8; }
+.sol-lock__desc b { color: var(--brand); }
+.sol-lock__bar {
+  height: 8px; max-width: 360px; margin: 18px auto 8px; border-radius: 999px;
+  background: rgba(47, 111, 237, .12); overflow: hidden;
+}
+.sol-lock__bar i {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #2f6fed, #7c5cff);
+  transition: width .3s ease;
+}
+.sol-lock__meta {
+  display: flex; justify-content: center; gap: 16px; flex-wrap: wrap;
+  font-size: 12px; color: var(--muted);
+}
+.sol-lock__meta b { color: var(--text); }
+.sol-lock__actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.sol-lock__note { margin: 14px 0 0; font-size: 11px; color: var(--muted); }
+.sol-admin-note {
+  margin: 6px 0 14px; padding: 8px 12px; border-radius: 10px; font-size: 11.5px;
+  background: rgba(47, 111, 237, .07); border: 1px solid #d5e1fb; color: var(--text-2);
+}
+.sol-admin-note b { color: var(--brand); }

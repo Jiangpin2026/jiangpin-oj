@@ -893,6 +893,12 @@ async function renderSettings(box) {
         <input type="checkbox" id="s-reg" ${s.allow_register ? 'checked' : ''} />
         <span>允许新用户注册</span>
       </label>
+      <div class="field" style="margin-top:14px;max-width:280px">
+        <label>题解解锁分数</label>
+        <input class="input" id="s-sol-score" type="number" min="0" max="100" step="10"
+          value="${num(s.solution_unlock_score, 60)}" />
+        <span class="desc">本题提交得分达到该分数后，用户才能查看别人的题解（0 = 不限制，所有人可见）。</span>
+      </div>
       <div style="margin-top:16px"><button class="btn btn--primary" id="s-save">保存设置</button></div>
     </section>
 
@@ -931,10 +937,13 @@ async function renderSettings(box) {
     btn.textContent = '保存中…';
     try {
       const name = box.querySelector('#s-name').value.trim() || 'Jiangpin练习站';
+      const scoreRaw = box.querySelector('#s-sol-score').value.trim();
+      const solScore = Math.max(0, Math.min(100, Number(scoreRaw === '' ? 60 : scoreRaw) || 0));
       await saveSettings({
         site_name: name,
         announcement: box.querySelector('#s-ann').value,
         allow_register: box.querySelector('#s-reg').checked,
+        solution_unlock_score: solScore,
       });
       applySiteName(name);
       document.title = `${document.title.split(' · ')[0]} · ${name}`;

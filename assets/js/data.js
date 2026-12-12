@@ -235,6 +235,20 @@ export async function listSolutions(problemId) {
   return res.error ? [] : res.data || [];
 }
 
+/* 我在某题上的最高得分（题解解锁门槛用它判断） */
+export async function myBestScore(problemId) {
+  if (!isLoggedIn()) return 0;
+  const res = await cloud.database
+    .from('submissions')
+    .select('score')
+    .eq('problem_id', problemId)
+    .eq('owner_id', myUid())
+    .order('score', { ascending: false })
+    .limit(1);
+  if (res.error) return 0;
+  return num(res.data?.[0]?.score, 0);
+}
+
 export async function createSolution(payload) {
   const rows = unwrap(await cloud.database.from('solutions').insert(payload).select());
   return rows?.[0] || null;
@@ -405,7 +419,15 @@ export async function doCheckin() {
 }
 
 /* ================= 站点设置 ================= */
-export const DEFAULT_SETTINGS = { id: 1, announcement: '', site_name: 'Jiangpin练习站', allow_register: true, judge_base_url: '' };
+export const DEFAULT_SETTINGS = {
+  id: 1,
+  announcement: '',
+  site_name: 'Jiangpin练习站',
+  allow_register: true,
+  judge_base_url: '',
+  /* 题解解锁分数：本题提交得分达到这个值才能看别人的题解；0 表示不限制 */
+  solution_unlock_score: 60,
+};
 
 export async function getSettings() {
   const res = await cloud.database.from('settings').select('*').eq('id', 1).maybeSingle();
